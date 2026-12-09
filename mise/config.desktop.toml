@@ -19,7 +19,7 @@ dotfile_groups = ["zsh", "rex", "ghostty", "mise", "git", "gnupg", "ssh", "bin",
 "brew-cask:chatgpt" = { os = "macos" }
 "brew-cask:claude" = { os = "macos" }
 "brew-cask:codex" = { os = "macos" }
-"brew-cask:cursor" = { os = "macos" }
+"brew-cask:grok-build-app" = { os = "macos" }   # Homebrew renamed the cursor cask to grok-build-app
 "brew-cask:steipete/tap/codexbar" = { os = "macos" }
 "brew-cask:deskpad" = { os = "macos" }
 "brew-cask:docker-desktop" = { os = "macos" }

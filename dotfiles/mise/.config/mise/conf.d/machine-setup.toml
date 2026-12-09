@@ -17,6 +17,10 @@ rust = "stable"
 # install scripts unless allowed, and claude-code's own puts its native binary in place (ADR 0001 F-57).
 "npm:@anthropic-ai/claude-code" = { version = "latest", allow_builds = ["@anthropic-ai/claude-code"] }
 "npm:@openai/codex" = "latest"
+# Official Todoist CLI (the `td` command); the Homebrew formula depends on Homebrew's node, so the
+# npm backend uses mise's. `@todoist/cli` moved from `@doist/todoist-cli` in Nov 2026, so aube's
+# minimum-package-age gate refuses it without `allow_low_downloads = true`.
+"npm:@todoist/cli" = { version = "latest", allow_low_downloads = true }
 # Oh My Pi ships a single binary per OS/arch on GitHub releases; the old `can1357/tap/omp` formula just
 # downloaded it, so the github backend replaces a tap that mise would otherwise build (ADR 0001 D-22).
 "github:can1357/oh-my-pi" = "latest"
