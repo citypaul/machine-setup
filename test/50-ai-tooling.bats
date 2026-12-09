@@ -41,7 +41,7 @@ pinned_version() { sed -n -E 's/^claude_skills_version = "([^"]+)"$/\1/p' "$REPO
   # was not told to allow, claude-code's places its native binary, and `claude` only printed an
   # error (ADR 0001 F-57).
   local cli out bad=()
-  for cli in claude codex gemini task-master agent-browser pi; do
+  for cli in claude codex gemini task-master agent-browser pi td; do
     out=$(stdio_only zsh -lc "$cli --version" </dev/null 2>&1 | tail -1)
     [[ "$out" =~ [0-9]+\.[0-9]+\.[0-9]+ ]] || bad+=("$cli: $out")
   done
