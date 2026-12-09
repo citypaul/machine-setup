@@ -40,5 +40,18 @@ jobs:
       MACHINE_SETUP_SKIP_SYSTEM_UPDATE: 1
     steps:
       - uses: actions/checkout@v7
+      # TEMPORARY diagnostic for the fix-brew-certs failure; removed before merge.
+      - run: |
+          id
+          brew --version
+          brew list --versions ca-certificates || true
+          brew info --json=v2 ca-certificates | jq -c '.formulae[0].installed' || true
+          ls -ldO@e /opt/homebrew /opt/homebrew/etc /opt/homebrew/etc/ca-certificates /opt/homebrew/etc/ca-certificates/* /opt/homebrew/etc/ca-certificates/.[!.]* /opt/homebrew/etc/openssl@* /opt/homebrew/etc/openssl@*/cert.pem || true
+          ls -lLO@e /opt/homebrew/opt/ca-certificates/share/ca-certificates/ /opt/homebrew/opt/ca-certificates/libexec/ || true
+          ls -ldO@e /opt/homebrew/opt/ca-certificates /opt/homebrew/Cellar/ca-certificates/* || true
+          cmp /opt/homebrew/opt/ca-certificates/share/ca-certificates/cacert.pem /opt/homebrew/etc/ca-certificates/cert.pem || true
+          test -w /opt/homebrew/etc/ca-certificates/cert.pem && echo file-writable || echo file-NOT-writable
+          test -w /opt/homebrew/etc/ca-certificates && echo dir-writable || echo dir-NOT-writable
+          exit 1
       - run: brew install bats-core
       - run: MACHINE_SETUP_ALLOW_MUTATION=1 test/run.sh
