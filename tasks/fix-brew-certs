@@ -5,13 +5,16 @@
 # certificate. Replicate it: <prefix>/etc/ca-certificates/cert.pem and <prefix>/etc/openssl@3/cert.pem.
 # Idempotent; does nothing when the bundle is already current or ca-certificates is not installed.
 set -euo pipefail
-for prefix in /opt/homebrew /home/linuxbrew/.linuxbrew; do
+for prefix in ${FIX_BREW_CERTS_PREFIXES:-/opt/homebrew /home/linuxbrew/.linuxbrew}; do   # the override is for the tests
   src="$prefix/opt/ca-certificates/share/ca-certificates/cacert.pem"
   [ -f "$src" ] || continue
   dst="$prefix/etc/ca-certificates/cert.pem"
   if [ ! -f "$dst" ] || ! cmp -s "$src" "$dst"; then
     mkdir -p "$prefix/etc/ca-certificates"
-    cp "$src" "$dst"
+    # Replace the file, never write into it: it may not be ours while its folder is (the macos-15
+    # runner image rewrites it as root at boot), and a rename never shows a client half a bundle.
+    tmp=$(mktemp "$dst.XXXXXX")
+    { cp "$src" "$tmp" && chmod 0644 "$tmp" && mv -f "$tmp" "$dst"; } || { rm -f "$tmp"; exit 1; }
     echo "fix-brew-certs: wrote $dst"
   fi
   # Every brewed OpenSSL keg (openssl@3, openssl@4, …) has its own OPENSSLDIR under etc/ (ADR 0001 F-33).
