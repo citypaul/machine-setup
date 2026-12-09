@@ -25,7 +25,8 @@ finding or decision is written up.
 - on a Linux desktop: 1Password's desktop app exists for x86_64 only (arm64
   gets the CLI), and its SSH agent is switched on in the app's settings by
   hand; Google Chrome is not declared (Google publishes no Linux arm64
-  build);
+  build); Todoist's desktop app is installed on x86_64 only (Doist publishes
+  no Linux arm64 build; the `td` CLI is on every machine);
 - moving an existing `~/.ssh/config` into `~/.ssh/config.d/` for you, and
   carrying over a machine's own git settings: both are done by hand before a
   takeover (see [Taking over a machine that Stow manages](taking-over-a-machine.md));

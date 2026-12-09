@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 # Slice 8: the Linux desktop set (plan D7). With the desktop role, the GUI apps come from the vendors'
 # apt repositories whose keys are vendored in the repo, Alacritty from Ubuntu, Ghostty from the
-# ghostty-ubuntu builds, Obsidian as a Flatpak, and Docker runs with the user in its group. Runs after
+# ghostty-ubuntu builds, Obsidian and Todoist as Flatpaks, and Docker runs with the user in its group. Runs after
 # 60-conquer.bats, which adds the desktop role on the test machines.
 load helpers
 
@@ -77,9 +77,14 @@ setup() {
   fi
 }
 
-@test "Obsidian is installed as a per-user Flatpak from Flathub" {
+@test "Obsidian, and on x86_64 Todoist, are installed as per-user Flatpaks from Flathub" {
   flatpak remotes --user | grep -q flathub
   flatpak list --user --app --columns=application | grep -qx 'md.obsidian.Obsidian'
+  if [ "$(uname -m)" = x86_64 ]; then
+    flatpak list --user --app --columns=application | grep -qx 'com.todoist.Todoist'
+  else
+    ! flatpak list --user --app --columns=application | grep -qx 'com.todoist.Todoist' || false   # no arm64 build
+  fi
 }
 
 @test "the converged Linux desktop reports no drift" {

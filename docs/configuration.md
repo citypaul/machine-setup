@@ -12,7 +12,7 @@ and for the same key the later file wins:
 | `mise/config.macos.toml`, `mise/config.linux.toml` | automatically for the OS | casks and formulae, or apt packages |
 | `mise/config.personal.toml`, `mise/config.work.toml` | `--profile` | personal-only apps; the work removal allowlist |
 | `mise/config.desktop.toml`, `mise/config.conquer.toml`, `mise/config.appstore.toml` | each `--role` | the full dotfile-group list for that role; the Conquer join; App Store apps (opt in once signed in) |
-| `mise/config.<role>-<os>.toml` | automatically with the role | OS-specific parts of a role: `mise/config.conquer-linux.toml` (apt repo, service), `mise/config.desktop-macos.toml` (Dock, iTerm2 profile), `mise/config.desktop-linux.toml` (the GUI set from the vendors' apt repositories, Ghostty, Obsidian, Docker) |
+| `mise/config.<role>-<os>.toml` | automatically with the role | OS-specific parts of a role: `mise/config.conquer-linux.toml` (apt repo, service), `mise/config.desktop-macos.toml` (Dock, iTerm2 profile), `mise/config.desktop-linux.toml` (the GUI set from the vendors' apt repositories, Ghostty, Obsidian, Todoist, Docker) |
 | `mise/config.machine-<id>.toml` | `--machine <id>` | this machine's full group list and exceptions: `personal-macbook` (Paul's MacBook Pro, its own Dock), `vm` (the two test VMs), `ci` (the runners) |
 
 Two rules that are not obvious:

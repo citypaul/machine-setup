@@ -49,6 +49,7 @@ dotfile_groups = ["zsh", "rex", "ghostty", "mise", "git", "gnupg", "ssh", "bin",
 "brew-cask:slack" = { os = "macos" }       # a cask, not the App Store app: no sign-in needed, and it exists for the Dock (D-38)
 "brew-cask:stats" = { os = "macos" }
 "brew-cask:tableplus" = { os = "macos" }
+"brew-cask:todoist-app" = { os = "macos" }   # on Linux it is a Flatpak (mise/config.desktop-linux.toml)
 "brew-cask:vlc" = { os = "macos" }
 "brew-cask:vorssaint" = { os = "macos" }
 "brew-cask:waves-central" = { os = "macos" }

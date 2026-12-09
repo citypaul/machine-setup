@@ -21,6 +21,7 @@ run unless `MACHINE_SETUP_ALLOW_MUTATION=1` is set.
 | `06-check-machine-update` | check-machine fails without a selection or mise, warns on a locked 1Password, reads the Conquer state, fails on drift; update shows its plan and applies nothing without --yes |
 | `05-inventory` | every declared package names a manager this setup uses and exists in the Homebrew API; App Store ids live only in the opt-in role; the skills pin is an exact tag |
 | `08-claude-profiles` | `claude-profile` and `claude-personal` give Claude Code the right config directory for one command, and change nothing otherwise |
+| `09-fix-brew-certs` | the CA bundle for brewed TLS clients replaces one the user may not write, and a current one is left alone |
 | `09-system-update` | the system update: apt and snaps on Linux, Homebrew and Apple's updates on macOS, a restart-needing update only announced, failures and `--dry-run` |
 | `10-bootstrap` | a real bootstrap: mise, packages, casks, pre-existing Homebrew apps left alone |
 | `11-machine-setup-command` | `machine-setup` from another directory: `update`, `check` and `converge` run in the checkout with their flags and exit status; `self-update` fast-forwards the checkout, lists what arrived, and stops when it cannot; `--version`, help, and exit 2 for an unknown command or flag |
@@ -32,7 +33,7 @@ run unless `MACHINE_SETUP_ALLOW_MUTATION=1` is set.
 | `70-identity` | git identity with the configurable email, private GPG files with this OS's pinentry and the public keys imported, the YubiKey-aware signing task, ssh config with the 1Password agent |
 | `80-macos-extras` | Finder and keyboard preferences applied and current; with the desktop role the Dock order, the iTerm2 profile, the Alacritty theme, Rex's config, Talat |
 | `95-check-machine-update` | check-machine passes on a converged machine; update --dry-run leaves it converged |
-| `90-linux-desktop` | with the desktop role on Linux: 1Password, VS Code, Cursor and Brave from their vendors' repositories, Firefox, Alacritty, Ghostty, Docker with the user in its group, Obsidian as a Flatpak, no drift |
+| `90-linux-desktop` | with the desktop role on Linux: 1Password, VS Code, Cursor and Brave from their vendors' repositories, Firefox, Alacritty, Ghostty, Docker with the user in its group, Obsidian and (on x86_64) Todoist as Flatpaks, no drift |
 
 ```bash
 test/run.sh                                    # safe files run, mutating files skip

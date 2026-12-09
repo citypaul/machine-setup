@@ -2,7 +2,7 @@
 # set comes from the vendors' apt repositories: their signing keys are vendored under files/ (ASCII
 # armored, F-29; fingerprints in ADR 0001 D-30) and pre-packages files add the sources. Alacritty is
 # Ubuntu's package, Ghostty comes from the ghostty-ubuntu builds through a task (no repository, D-31),
-# Obsidian is a per-user Flatpak from Flathub (the pre-packages hook installs flatpak and adds the remote).
+# Obsidian and Todoist (x86_64 only) are per-user Flatpaks from Flathub (the pre-packages hook installs flatpak and adds the remote).
 # Cursor comes from Anysphere's apt repository (amd64 and arm64) and Firefox is Ubuntu's own package,
 # which installs the snap (D-39).
 [bootstrap.directories."/etc/apt/keyrings"]
@@ -113,6 +113,8 @@ phase = "pre-packages"
 "apt:docker-compose-plugin" = "latest"
 "apt:flatpak" = "latest"
 "flatpak-user:md.obsidian.Obsidian" = "latest"   # user scope: a system install needs polkit, which an unattended run lacks (F-42)
+# Doist builds Todoist for x86_64 Linux only: Flathub's package repackages Doist's snap, and neither has an arm64 build.
+"flatpak-user:com.todoist.Todoist" = { os = "linux/x64" }
 
 [bootstrap.services.docker]
 state = "running"
