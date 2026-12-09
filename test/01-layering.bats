@@ -132,6 +132,15 @@ removal_plan_for() { (cd "$CO" && mise -E "$1" run remove-packages --dry-run 2>/
   ! grep -qx spotify <<<"$pk" || false
 }
 
+@test "Todoist's desktop app comes with the desktop role on both profiles: the cask on a Mac, the Flatpak on x86_64 Linux" {
+  # Doist builds for x86_64 Linux only: its snap, which the Flathub package repackages, has no arm64 build.
+  local pk want=
+  case "$(uname -s)/$(uname -m)" in Darwin/*) want=todoist-app ;; Linux/x86_64) want=com.todoist.Todoist ;; esac
+  for pk in "$(packages_for personal,desktop,desktop-linux)" "$(packages_for work,desktop,desktop-linux)"; do
+    if [ -n "$want" ]; then grep -qx "$want" <<<"$pk"; else ! grep -qi todoist <<<"$pk" || false; fi
+  done
+}
+
 @test "every vendor apt key vendored under files/ is an ASCII-armored public key, so mise can deploy it (F-29)" {
   local k
   for k in "$CO"/files/*.asc; do
