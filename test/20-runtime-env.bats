@@ -13,22 +13,22 @@ setup() {
 as_root() { if [ "$(id -u)" = 0 ]; then "$@"; else sudo -n "$@"; fi; }
 shims="$HOME/.local/share/mise/shims"
 
-@test "node 24 resolves from the home directory in an interactive zsh" {
+@test "node 26 resolves from the home directory in an interactive zsh" {
   run zsh -ic 'node -v'
   [ "$status" -eq 0 ]
-  [[ "$output" == *v24.* ]] || false
+  [[ "$output" == *v26.* ]] || false
 }
 
-@test "node 24 resolves from the home directory in a login zsh" {
+@test "node 26 resolves from the home directory in a login zsh" {
   run zsh -lc 'node -v'
   [ "$status" -eq 0 ]
-  [[ "$output" == *v24.* ]] || false
+  [[ "$output" == *v26.* ]] || false
 }
 
-@test "node 24 resolves in a non-interactive zsh started with an empty environment (the ssh/cron path)" {
+@test "node 26 resolves in a non-interactive zsh started with an empty environment (the ssh/cron path)" {
   run env -i HOME="$HOME" PATH=/usr/bin:/bin zsh -c 'cd && node -v'
   [ "$status" -eq 0 ]
-  [[ "$output" == *v24.* ]] || false
+  [[ "$output" == *v26.* ]] || false
 }
 
 @test "a directory with .nvmrc switches node to that version, installing it when missing" {
@@ -107,7 +107,7 @@ shims="$HOME/.local/share/mise/shims"
   fi
   run ssh -o BatchMode=yes localhost 'node -v'
   [ "$status" -eq 0 ]
-  [[ "$output" == *v24.* ]] || false
+  [[ "$output" == *v26.* ]] || false
 }
 
 # Start an ssh server that accepts this user's own key. Linux: openssh-server from apt (root or sudo);

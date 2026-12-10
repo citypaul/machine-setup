@@ -3,7 +3,7 @@
 # ~/.config/mise/config.toml (trusted paths) never touch a tracked file.
 
 [tools]
-node = "24"
+node = "26"
 terraform = "latest"
 rust = "stable"
 # CLIs that used to pull Homebrew's node formula; the npm backend gives them mise's node instead.
