@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# Arch-family Linux system update (dispatched by tasks/system-update, ADR 0001 D-40):
-# non-interactive pacman -Syu --noconfirm (never runs interactive omarchy-update).
 set -uo pipefail
 here=$(cd "$(dirname "$0")/../.." && pwd)
 # shellcheck source=tasks/lib/platform.sh

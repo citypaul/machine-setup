@@ -1,11 +1,10 @@
 #!/usr/bin/env bash
-# flatpak and the Flathub remote must exist before mise's packages phase applies a `flatpak-user:` entry,
-# and mise adds neither (bootstrap/packages/flatpak.md). Runs as the pre-packages hook of the Linux
-# desktop role; idempotent; Linux only.
 set -uo pipefail
 here=$(cd "$(dirname "$0")/.." && pwd)
 # shellcheck source=tasks/lib/platform.sh
 . "$here/tasks/lib/platform.sh"
+
+FLATHUB_REPO_URL="https://dl.flathub.org/repo/flathub.flatpakrepo"
 
 [ "$(uname -s)" = Linux ] || { echo "flathub: Linux only; skipping"; exit 0; }
 
@@ -17,21 +16,25 @@ install_flatpak_arch() {
   as_root pacman -Sy --noconfirm --needed flatpak
 }
 
-if ! command -v flatpak >/dev/null 2>&1; then
+ensure_flatpak_installed() {
+  command -v flatpak >/dev/null 2>&1 && return 0
   echo "flathub: installing flatpak"
   case "$(detect_platform)" in
     debian) install_flatpak_debian || { echo "flathub: error: could not install flatpak" >&2; exit 1; } ;;
     arch)   install_flatpak_arch   || { echo "flathub: error: could not install flatpak" >&2; exit 1; } ;;
     *)      echo "flathub: error: no supported package manager (apt-get or pacman) to install flatpak" >&2; exit 1 ;;
   esac
-fi
+}
 
-# User scope: adding a system remote or installing system-wide asks polkit, and an unattended run has
-# no session to answer it (ADR 0001 F-42).
-if ! flatpak remotes --user 2>/dev/null | grep -q '^flathub'; then
-  flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo || { echo "flathub: error: could not add the Flathub remote" >&2; exit 1; }
+ensure_user_flathub_remote() {
+  if flatpak remotes --user 2>/dev/null | grep -q '^flathub'; then
+    echo "flathub: Flathub remote present (user scope)"
+    return 0
+  fi
+  flatpak remote-add --user --if-not-exists flathub "$FLATHUB_REPO_URL" || { echo "flathub: error: could not add the Flathub remote" >&2; exit 1; }
   echo "flathub: added the Flathub remote (user scope)"
-else
-  echo "flathub: Flathub remote present (user scope)"
-fi
+}
+
+ensure_flatpak_installed
+ensure_user_flathub_remote
 exit 0

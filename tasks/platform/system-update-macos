@@ -1,54 +1,61 @@
 #!/usr/bin/env bash
-# macOS system update (dispatched by tasks/system-update, ADR 0001 D-40): Homebrew update/upgrade
-# and Apple's softwareupdate. Updates requiring a restart are only announced, never fetched or installed.
 set -uo pipefail
 here=$(cd "$(dirname "$0")/../.." && pwd)
 # shellcheck source=tasks/lib/platform.sh
 . "$here/tasks/lib/platform.sh"
 
 dry_run=${1:-0}
+HOMEBREW_BIN_FALLBACK="/opt/homebrew/bin/brew"
+
 say() { echo "system-update: $*"; }
 fail() { echo "system-update: error: $*" >&2; exit 1; }
 
-brew=$(command -v brew 2>/dev/null || echo /opt/homebrew/bin/brew)
-if [ -x "$brew" ]; then
+update_homebrew() {
+  local brew
+  brew=$(command -v brew 2>/dev/null || echo "$HOMEBREW_BIN_FALLBACK")
+  if [ ! -x "$brew" ]; then
+    say "Homebrew is not installed; skipping it"
+    return 0
+  fi
   if [ "$dry_run" = 1 ]; then
     say "dry run: would run brew update and brew upgrade"
-  else
-    say "updating Homebrew and upgrading what it has installed"
-    "$brew" update || fail "brew update failed"
-    "$brew" upgrade || fail "brew upgrade failed"
+    return 0
   fi
-else
-  say "Homebrew is not installed; skipping it"
-fi
+  say "updating Homebrew and upgrading what it has installed"
+  "$brew" update || fail "brew update failed"
+  "$brew" upgrade || fail "brew upgrade failed"
+}
 
-if command -v softwareupdate >/dev/null 2>&1; then
-  say "asking Apple for system updates"
-  # Each update is a "* Label: <label>" line followed by a line of details; "Action: restart" in the
-  # details marks one that restarts the Mac.
-  updates=$(softwareupdate --list 2>&1 | awk '
+list_apple_updates() {
+  softwareupdate --list 2>&1 | awk '
     /^\* Label: / { label = substr($0, index($0, ": ") + 2); next }
-    label != "" { print (/Action: restart/ ? "restart" : "install") "\t" label; label = "" }')
+    label != "" { print (/Action: restart/ ? "restart" : "install") "\t" label; label = "" }'
+}
+
+update_apple_software() {
+  command -v softwareupdate >/dev/null 2>&1 || return 0
+  say "asking Apple for system updates"
+  local updates kind label
+  updates=$(list_apple_updates)
   if [ -z "$updates" ]; then
     say "no Apple updates available"
-  else
-    while IFS=$'\t' read -r kind label; do
-      [ -n "$label" ] || continue
-      if [ "$dry_run" = 1 ]; then
-        if [ "$kind" = restart ]; then say "dry run: would leave '$label' for you (it needs a restart to install)"
-        else say "dry run: would install '$label'"; fi
-      elif [ "$kind" = restart ]; then
-        # Not downloaded: on Apple Silicon softwareupdate asks for the owner's password itself to fetch a
-        # macOS update, a second prompt in the middle of the run (ADR 0001 F-67).
-        say "'$label' needs a restart: install it from System Settings > General > Software Update when that suits you"
-      else
-        say "installing '$label'"
-        as_root softwareupdate --install "$label" </dev/null || say "warning: could not install '$label'; install it from System Settings later"
-      fi
-    done <<<"$updates"
+    return 0
   fi
-fi
+  while IFS=$'\t' read -r kind label; do
+    [ -n "$label" ] || continue
+    if [ "$dry_run" = 1 ]; then
+      if [ "$kind" = restart ]; then say "dry run: would leave '$label' for you (it needs a restart to install)"
+      else say "dry run: would install '$label'"; fi
+    elif [ "$kind" = restart ]; then
+      say "'$label' needs a restart: install it from System Settings > General > Software Update when that suits you"
+    else
+      say "installing '$label'"
+      as_root softwareupdate --install "$label" </dev/null || say "warning: could not install '$label'; install it from System Settings later"
+    fi
+  done <<<"$updates"
+}
 
+update_homebrew
+update_apple_software
 [ "$dry_run" = 0 ] || say "dry run, nothing changed"
 exit 0

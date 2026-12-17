@@ -1,19 +1,20 @@
 #!/usr/bin/env bash
-# Install and start the Rex personal server as a systemd user service on Linux (superlogical.com/rex).
-# Runs as part of the bootstrap task after packages and dotfiles; no-op on macOS, when rex is absent,
-# or when no systemd user session is running (containers, headless SSH without user manager).
 set -uo pipefail
+
 [ "$(uname -s)" = Linux ] || { echo "rex-server: Linux only; skipping"; exit 0; }
 command -v rex >/dev/null 2>&1 || { echo "rex-server: rex is not installed yet; skipping"; exit 0; }
 command -v systemctl >/dev/null 2>&1 || { echo "rex-server: systemctl not available; skipping"; exit 0; }
+
 if ! systemctl --user show-environment >/dev/null 2>&1; then
   echo "rex-server: no systemd user session here (container or headless login); run 'rex server install' after logging in"
   exit 0
 fi
+
 if systemctl --user is-active rex >/dev/null 2>&1; then
   echo "rex-server: already active"
   exit 0
 fi
+
 if rex server install; then
   echo "rex-server: installed and started user service"
 else

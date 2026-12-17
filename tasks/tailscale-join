@@ -1,11 +1,8 @@
 #!/usr/bin/env bash
-# Join the Conquer network (plan.md §4.6, D6: OIDC). There is no key: `tailscale up --login-server`
-# prints a login URL that a person opens in a browser; the daemon finishes the join when the login
-# completes. This task is idempotent and never blocks a bootstrap: connected means done, otherwise it
-# prints the URL and exits 0 so converge can be re-run after the login.
-#
-#   tailscale-join --login-server <url>
 set -uo pipefail
+
+TAILSCALE_STATUS_TIMEOUT_SECONDS=10
+TAILSCALE_UP_TIMEOUT_SECONDS=20
 
 login_server=''
 while [ $# -gt 0 ]; do
@@ -16,31 +13,23 @@ while [ $# -gt 0 ]; do
 done
 [ -n "$login_server" ] || { echo "tailscale-join: --login-server is required" >&2; exit 2; }
 
-# Appended, not prepended: a test fake earlier on PATH must win over the real ~/.local/bin/tailscale.
 export PATH="$PATH:$HOME/.local/bin:/opt/homebrew/bin:/home/linuxbrew/.linuxbrew/bin"
 command -v tailscale >/dev/null 2>&1 || { echo "tailscale-join: tailscale is not installed yet; converge again"; exit 0; }
 
-# `status` is readable by any user. `up` talks to the Linux system daemon as root; `sudo env PATH=…`
-# keeps our PATH so the same binary (or a test fake) is used. The macOS app's CLI runs as the user.
 up_prefix=()
 if [ "$(uname -s)" = Linux ] && [ "$(id -u)" != 0 ]; then up_prefix=(sudo -n env "PATH=$PATH"); fi
 
-# Every call to the CLI is bounded (perl's alarm is portable; GNU timeout is not on macOS): the macOS
-# app's CLI blocks forever until the app has been opened once and its VPN configuration approved
-# (ADR 0001 F-38), and a converge must never hang on that.
-# bounded <seconds> <command...>: runs the command in its own process group and kills the whole group on
-# timeout, so a child left behind (sudo's command, a wrapper's exec target) cannot keep the pipe open.
-# The script is a string so it can also run inside sudo: an unprivileged kill cannot reach root's child.
-# shellcheck disable=SC2016  # perl code, not shell expansion
-bounded_pl='my $t = shift; setpgrp(0, 0); my $pid = fork; if (!$pid) { exec @ARGV or exit 127 } $SIG{ALRM} = sub { kill "TERM", -$$; exit 124 }; alarm $t; waitpid $pid, 0; exit $? >> 8'
-bounded() { perl -e "$bounded_pl" "$@"; }
-state=$(bounded 10 tailscale status --json 2>/dev/null | sed -n 's/.*"BackendState": *"\([A-Za-z]*\)".*/\1/p' | head -1)
+# shellcheck disable=SC2016
+BOUNDED_PROCESS_GROUP='my $t = shift; setpgrp(0, 0); my $pid = fork; if (!$pid) { exec @ARGV or exit 127 } $SIG{ALRM} = sub { kill "TERM", -$$; exit 124 }; alarm $t; waitpid $pid, 0; exit $? >> 8'
+bounded() { perl -e "$BOUNDED_PROCESS_GROUP" "$@"; }
+
+state=$(bounded "$TAILSCALE_STATUS_TIMEOUT_SECONDS" tailscale status --json 2>/dev/null | sed -n 's/.*"BackendState": *"\([A-Za-z]*\)".*/\1/p' | head -1)
 if [ "$state" = Running ]; then
   echo "tailscale-join: already connected"
   exit 0
 fi
 if [ -z "$state" ]; then
-  echo "tailscale-join: the Tailscale daemon did not answer within 10 s"
+  echo "tailscale-join: the Tailscale daemon did not answer within $TAILSCALE_STATUS_TIMEOUT_SECONDS s"
   if [ "$(uname -s)" = Darwin ]; then
     echo "tailscale-join: open /Applications/Tailscale.app once and approve its VPN configuration, then run 'mise run tailscale-join'"
     exit 0
@@ -48,8 +37,7 @@ if [ -z "$state" ]; then
 fi
 
 echo "tailscale-join: requesting a login from $login_server"
-# `tailscale up` blocks until the login completes; give it 20 s to print the URL.
-out=$(${up_prefix[@]+"${up_prefix[@]}"} perl -e "$bounded_pl" 20 tailscale up --login-server "$login_server" 2>&1 || true)
+out=$(${up_prefix[@]+"${up_prefix[@]}"} perl -e "$BOUNDED_PROCESS_GROUP" "$TAILSCALE_UP_TIMEOUT_SECONDS" tailscale up --login-server "$login_server" 2>&1 || true)
 url=$(printf '%s\n' "$out" | grep -oE 'https://[^[:space:]]+' | head -1)
 if [ -n "$url" ]; then
   echo "tailscale-join: open this URL in a browser to finish joining (--login-server $login_server):"

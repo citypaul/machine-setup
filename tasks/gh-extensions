@@ -1,9 +1,7 @@
 #!/usr/bin/env bash
-# The gh extensions the old setup installed (mac-dev-machine-setup/ansible/tasks/cli-tools.yaml):
-# github/gh-stack. Advisory: `gh extension install` needs a signed-in gh, so without one this says
-# what to run and never fails a bootstrap.
 set -uo pipefail
 export PATH="$HOME/.local/bin:/opt/homebrew/bin:/home/linuxbrew/.linuxbrew/bin:$PATH"
+
 if ! command -v gh >/dev/null 2>&1; then
   echo "gh-extensions: gh is not installed yet; skipping"
   exit 0

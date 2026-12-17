@@ -1,9 +1,4 @@
 #!/usr/bin/env bash
-# Missing mise primitive: trusting a pacman repo signing key (pacman-key --init/--add/--lsign-key)
-# and including /etc/pacman.d/rex.conf (written by [bootstrap.files] before this pre-packages hook)
-# in /etc/pacman.conf before refreshing pacman sync databases.
-#
-# Usage: tasks/platform/rex-repo-arch [--key <asc>] [--pacman-conf <path>] [--repo-conf <path>] [--trustdb <path>]
 set -euo pipefail
 here=$(cd "$(dirname "$0")/../.." && pwd)
 # shellcheck source=tasks/lib/platform.sh
@@ -28,6 +23,48 @@ done
 say() { echo "rex-repo-arch: $*"; }
 fail() { echo "rex-repo-arch: error: $*" >&2; exit 1; }
 
+extract_active_primary_fingerprints() {
+  local tmp
+  tmp=$(mktemp -d "${TMPDIR:-/tmp}/rex-repo-arch.XXXXXX")
+  chmod 700 "$tmp"
+  gpg --homedir "$tmp" --show-keys --with-colons "$key_file" 2>/dev/null | awk -F: '
+    $1 == "pub" { want = ($2 != "r") }
+    $1 == "fpr" && want { print $10; want = 0 }
+  '
+  rm -rf "$tmp"
+}
+
+trust_signing_keys() {
+  local fprs fpr
+  fprs=$(extract_active_primary_fingerprints)
+  [ -n "$fprs" ] || fail "no non-revoked primary public key found in $key_file"
+  if [ ! -e "$trustdb" ]; then
+    say "initializing pacman keyring"
+    as_root pacman-key --init || fail "pacman-key --init failed"
+  fi
+  as_root pacman-key --add "$key_file" || fail "pacman-key --add $key_file failed"
+  while IFS= read -r fpr; do
+    [ -n "$fpr" ] || continue
+    as_root pacman-key --lsign-key "$fpr" || fail "pacman-key --lsign-key $fpr failed"
+  done <<<"$fprs"
+  say "trusted Rex signing key"
+}
+
+ensure_pacman_conf_include() {
+  if [ ! -f "$repo_conf" ]; then
+    say "warning: $repo_conf does not exist yet; skipping pacman.conf include"
+    return 0
+  fi
+  local include_line="Include = $repo_conf"
+  if ! grep -qxF "$include_line" "$pacman_conf" 2>/dev/null; then
+    printf '\n%s\n' "$include_line" | as_root tee -a "$pacman_conf" >/dev/null \
+      || fail "could not append '$include_line' to $pacman_conf"
+    say "added '$include_line' to $pacman_conf"
+  else
+    say "'$include_line' already present in $pacman_conf"
+  fi
+}
+
 [ "$(uname -s)" = Linux ] || { say "Linux only; skipping"; exit 0; }
 command -v pacman-key >/dev/null 2>&1 || fail "pacman-key is required"
 command -v pacman >/dev/null 2>&1 || fail "pacman is required"
@@ -36,42 +73,7 @@ command -v pacman >/dev/null 2>&1 || fail "pacman is required"
 export PATH="$PATH:/opt/homebrew/bin:/home/linuxbrew/.linuxbrew/bin"
 command -v gpg >/dev/null 2>&1 || fail "gpg is required to read $key_file"
 
-tmp=$(mktemp -d "${TMPDIR:-/tmp}/rex-repo-arch.XXXXXX")
-trap 'rm -rf "$tmp"' EXIT
-chmod 700 "$tmp"
-
-fprs=$(gpg --homedir "$tmp" --show-keys --with-colons "$key_file" 2>/dev/null | awk -F: '
-  $1 == "pub" { want = ($2 != "r") }
-  $1 == "fpr" && want { print $10; want = 0 }
-')
-[ -n "$fprs" ] || fail "no non-revoked primary public key found in $key_file"
-
-if [ ! -e "$trustdb" ]; then
-  say "initializing pacman keyring"
-  as_root pacman-key --init || fail "pacman-key --init failed"
-fi
-
-as_root pacman-key --add "$key_file" || fail "pacman-key --add $key_file failed"
-while IFS= read -r fpr; do
-  [ -n "$fpr" ] || continue
-  as_root pacman-key --lsign-key "$fpr" || fail "pacman-key --lsign-key $fpr failed"
-done <<<"$fprs"
-say "trusted Rex signing key"
-
-# /etc/pacman.d/rex.conf is owned by mise/config.linux-arch.toml ([bootstrap.files], phase = "pre-packages"),
-# which mise applies before running pre-packages hooks.
-if [ -f "$repo_conf" ]; then
-  include_line="Include = $repo_conf"
-  if ! grep -qxF "$include_line" "$pacman_conf" 2>/dev/null; then
-    printf '\n%s\n' "$include_line" | as_root tee -a "$pacman_conf" >/dev/null \
-      || fail "could not append '$include_line' to $pacman_conf"
-    say "added '$include_line' to $pacman_conf"
-  else
-    say "'$include_line' already present in $pacman_conf"
-  fi
-else
-  say "warning: $repo_conf does not exist yet; skipping pacman.conf include"
-fi
-
+trust_signing_keys
+ensure_pacman_conf_include
 as_root pacman -Sy --noconfirm || fail "pacman -Sy failed"
 exit 0
