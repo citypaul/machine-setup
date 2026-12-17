@@ -1,0 +1,4 @@
+# Work profile on Arch-family Linux: remove personal-only Arch packages natively via mise
+# (`state = "absent"` is natively supported for pacman: ADR 0001 F-03).
+[bootstrap.packages]
+"pacman:cmatrix" = { state = "absent" }

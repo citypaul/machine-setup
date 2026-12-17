@@ -6,6 +6,7 @@ load helpers
 # Platform-specific env expansions that bootstrap.sh writes for the current host.
 base_prefix() { if is_macos; then echo ""; else echo "linux-$(linux_family),"; fi; }
 personal_envs() { if is_macos; then echo "personal"; else echo "personal,personal-linux-$(linux_family)"; fi; }
+work_envs() { if is_arch; then echo "work,work-linux-arch"; else echo "work"; fi; }
 desktop_envs() {
   if is_macos; then echo "desktop,desktop-macos"
   elif is_omarchy; then echo "desktop,desktop-linux,desktop-linux-arch,desktop-linux-omarchy"
@@ -104,7 +105,7 @@ setup() {
   "$REPO_ROOT/bootstrap.sh" --dir "$CO" --profile personal --role desktop --machine personal-macbook --select-only --yes >/dev/null
   run "$REPO_ROOT/bootstrap.sh" --dir "$CO" --profile work --select-only --yes
   [ "$status" -eq 0 ]
-  [ "$(env_list_of "$CO")" = "$(base_prefix)work,$(desktop_envs),machine-personal-macbook" ]
+  [ "$(env_list_of "$CO")" = "$(base_prefix)$(work_envs),$(desktop_envs),machine-personal-macbook" ]
 }
 
 # A daemon started during a run (the 1Password CLI starts one when its cask generates completions)
@@ -395,7 +396,7 @@ with_fake_linux() {
     run "$REPO_ROOT/bootstrap.sh" --dir "$CO" --os-family arch --profile work --role conquer --machine ci --select-only --yes
   [ "$status" -eq 0 ]
   [[ "$output" == *"os=linux family=arch"* ]] || false
-  [ "$(env_list_of "$CO")" = "linux-arch,work,conquer,conquer-linux,conquer-linux-arch,machine-ci" ]
+  [ "$(env_list_of "$CO")" = "linux-arch,work,work-linux-arch,conquer,conquer-linux,conquer-linux-arch,machine-ci" ]
 }
 
 @test "on Arch-family Linux, missing prerequisites are installed with pacman and failures do not blame sudo" {
@@ -409,95 +410,60 @@ with_fake_linux() {
   [[ "$output" != *"sudo needs a password"* ]] || false
 }
 
-@test "on Omarchy, pre-existing non-git ~/.config/nvim and colliding dotfiles (regular files and foreign symlinks) are backed up before mise bootstrap" {
+@test "on Omarchy, non-git ~/.config/nvim is backed up and mise bootstrap runs with --force-dotfiles" {
   with_fake_linux $'ID=omarchy\nID_LIKE=arch'
   printf '#!/bin/sh\nexit 0\n' > "$FAKE_BIN/pacman"
   chmod +x "$FAKE_BIN/pacman"
-  mkdir -p "$HOME/.local/bin" "$HOME/.config/nvim" "$HOME/.config/herdr" "$HOME/.config/ghostty" "$HOME/.gnupg" "$BATS_TEST_TMPDIR/omarchy-shipped"
+  mkdir -p "$HOME/.local/bin" "$HOME/.config/nvim"
   printf 'return {}\n' > "$HOME/.config/nvim/init.lua"
-  printf 'omarchy herdr\n' > "$HOME/.config/herdr/config.toml"
-  printf 'omarchy ghostty\n' > "$BATS_TEST_TMPDIR/omarchy-shipped/ghostty-config"
-  ln -s "$BATS_TEST_TMPDIR/omarchy-shipped/ghostty-config" "$HOME/.config/ghostty/config"
-  printf 'existing gpg conf\n' > "$HOME/.gnupg/gpg.conf"
-  printf 'keep me\n' > "$HOME/.config/unrelated.conf"
-
+  cp "$FIXTURES/bin/mise-log/mise" "$HOME/.local/bin/mise"
   export FAKE_MISE_VERSION; FAKE_MISE_VERSION=$(sed -n 's/^MISE_PIN="v\([^"]*\)"$/\1/p' "$REPO_ROOT/bootstrap.sh")
-  export FAKE_DOT_JSON="$BATS_TEST_TMPDIR/dot-status.json"
-  cat > "$FAKE_DOT_JSON" <<JSON
-{"files":[
-  {"target":"~","source":"$CO/dotfiles/herdr","mode":"symlink-each"},
-  {"target":"~","source":"$CO/dotfiles/ghostty","mode":"symlink-each"},
-  {"target":"~","source":"$CO/dotfiles/gnupg","mode":"symlink-each"},
-  {"target":"~/.gnupg/gpg.conf","source":"$CO/dotfiles/gnupg/.gnupg/gpg.conf","mode":"copy"}
-]}
-JSON
-  cat > "$HOME/.local/bin/mise" <<'STUB'
-#!/bin/sh
-case "$1" in
-  --version) echo "$FAKE_MISE_VERSION fake" ;;
-  dot) cat "$FAKE_DOT_JSON" ;;
-  bootstrap) echo "mise bootstrap $*" >> "$CALL_LOG" ;;
-esac
-exit 0
-STUB
-  chmod +x "$HOME/.local/bin/mise"
 
-  # Dry run reports every collision (non-git repo, regular file, foreign symlink) and moves nothing.
+  # Dry run reports non-git ~/.config/nvim, moves nothing, and passes --force-dotfiles to mise bootstrap.
+  : > "$CALL_LOG"
   PATH="$FAKE_BIN:$PATH" MACHINE_SETUP_OS_RELEASE="$OS_REL" \
     run "$REPO_ROOT/bootstrap.sh" --dir "$CO" --profile personal --role desktop --machine vm --dry-run --yes
   [ "$status" -eq 0 ]
   [[ "$output" == *"omarchy: dry run: would back up non-git directory $HOME/.config/nvim"* ]] || false
-  [[ "$output" == *"omarchy: dry run: would back up pre-existing path $HOME/.config/herdr/config.toml"* ]] || false
-  [[ "$output" == *"omarchy: dry run: would back up pre-existing path $HOME/.config/ghostty/config"* ]] || false
   [ -f "$HOME/.config/nvim/init.lua" ]
-  [ -f "$HOME/.config/herdr/config.toml" ]
-  [ -L "$HOME/.config/ghostty/config" ]
   [ ! -d "$HOME/.local/state/machine-setup/omarchy-backup" ]
+  grep -q '^mise bootstrap --dry-run --force-dotfiles$' "$CALL_LOG"
 
-  # Real run backs up the colliding repo, regular file and foreign symlink, leaving copy targets and unrelated files alone.
+  # Real run backs up non-git ~/.config/nvim and invokes mise bootstrap with --force-dotfiles.
+  : > "$CALL_LOG"
   PATH="$FAKE_BIN:$PATH" MACHINE_SETUP_OS_RELEASE="$OS_REL" \
     run "$REPO_ROOT/bootstrap.sh" --dir "$CO" --profile personal --role desktop --machine vm --yes
   [ "$status" -eq 0 ]
   [ ! -e "$HOME/.config/nvim" ]
-  [ ! -e "$HOME/.config/herdr/config.toml" ]
-  [ ! -L "$HOME/.config/ghostty/config" ]
-  [ -f "$HOME/.gnupg/gpg.conf" ]
-  [ -f "$HOME/.config/unrelated.conf" ]
   local bak; bak=$(ls -d "$HOME/.local/state/machine-setup/omarchy-backup/"* | head -1)
   [ -f "$bak/.config/nvim/init.lua" ]
-  grep -q 'omarchy herdr' "$bak/.config/herdr/config.toml"
-  [ -L "$bak/.config/ghostty/config" ]
-  [ ! -e "$bak/.gnupg/gpg.conf" ]
+  grep -q '^mise bootstrap .*--force-dotfiles' "$CALL_LOG"
 
-  # Converged state (git repo + symlinks into this checkout) is untouched on the next run.
+  # Converged state (git repo in ~/.config/nvim) creates no backup on the next run.
   rm -rf "$HOME/.local/state/machine-setup/omarchy-backup"
   mkdir -p "$HOME/.config/nvim/.git" && printf 'nvchad\n' > "$HOME/.config/nvim/init.lua"
-  ln -s "$CO/dotfiles/herdr/.config/herdr/config.toml" "$HOME/.config/herdr/config.toml"
-  ln -s "$CO/dotfiles/ghostty/.config/ghostty/config" "$HOME/.config/ghostty/config"
   PATH="$FAKE_BIN:$PATH" MACHINE_SETUP_OS_RELEASE="$OS_REL" \
     run "$REPO_ROOT/bootstrap.sh" --dir "$CO" --yes
   [ "$status" -eq 0 ]
   [ -d "$HOME/.config/nvim/.git" ]
-  [ -L "$HOME/.config/herdr/config.toml" ]
-  [ -L "$HOME/.config/ghostty/config" ]
   [ ! -d "$HOME/.local/state/machine-setup/omarchy-backup" ]
 }
 
-@test "on non-Omarchy Linux, pre-existing files and non-git ~/.config/nvim are not moved by the Omarchy backup" {
+@test "on non-Omarchy Linux, non-git ~/.config/nvim is not moved and --force-dotfiles is not passed" {
   with_fake_linux 'ID=arch'
   printf '#!/bin/sh\nexit 0\n' > "$FAKE_BIN/pacman"
   chmod +x "$FAKE_BIN/pacman"
-  mkdir -p "$HOME/.local/bin" "$HOME/.config/nvim" "$HOME/.config/herdr"
+  mkdir -p "$HOME/.local/bin" "$HOME/.config/nvim"
   printf 'custom\n' > "$HOME/.config/nvim/init.lua"
-  printf 'custom\n' > "$HOME/.config/herdr/config.toml"
   cp "$FIXTURES/bin/mise-log/mise" "$HOME/.local/bin/mise"
   export FAKE_MISE_VERSION; FAKE_MISE_VERSION=$(sed -n 's/^MISE_PIN="v\([^"]*\)"$/\1/p' "$REPO_ROOT/bootstrap.sh")
+  : > "$CALL_LOG"
   PATH="$FAKE_BIN:$PATH" MACHINE_SETUP_OS_RELEASE="$OS_REL" \
     run "$REPO_ROOT/bootstrap.sh" --dir "$CO" --profile personal --machine vm --yes
   [ "$status" -eq 0 ]
   [ -f "$HOME/.config/nvim/init.lua" ]
-  [ -f "$HOME/.config/herdr/config.toml" ]
   [ ! -d "$HOME/.local/state/machine-setup/omarchy-backup" ]
+  ! grep -q -- '--force-dotfiles' "$CALL_LOG" || false
 }
 
 @test "--git-email is saved with the selection, kept by later runs, and dropped by an empty value" {

@@ -41,10 +41,12 @@ What happens, in order:
    `softwareupdate` on macOS. An Apple update that needs a restart is
    announced, never downloaded or installed for you. Later runs never upgrade;
    `machine-setup update` does it on purpose.
-8. On Omarchy (non-Stow homes), moves any colliding pre-seeded defaults (such
-   as non-git `~/.config/nvim` and regular files at managed symlink targets
-   like `~/.config/herdr/config.toml` and `~/.config/ghostty/config`) into a
-   timestamped backup under `~/.local/state/machine-setup/omarchy-backup/`.
+8. On Omarchy (non-Stow homes), moves any colliding pre-seeded non-git
+   `[bootstrap.repos]` directory (such as Omarchy's LazyVim `~/.config/nvim`)
+   into a timestamped backup under `~/.local/state/machine-setup/omarchy-backup/`
+   via `tasks/prepare-omarchy`, and passes `--force-dotfiles` to `mise bootstrap`
+   so `mise` natively replaces Omarchy's pre-seeded dotfiles (saving originals
+   in `mise`'s dotfile history).
 9. Runs `mise bootstrap`: system packages, Homebrew formulae and casks,
    dotfile links, the removal allowlist, runtimes, the Claude settings merge.
 10. Asks you to log out and back in: a desktop session keeps the shell and

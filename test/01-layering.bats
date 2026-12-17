@@ -74,12 +74,12 @@ packages_for() {
   ! packages_for work | grep -qx "$app" || false
 }
 
-@test "the removal allowlist composes across the profile and machine layers" {
+@test "the removal allowlist composes across the profile and machine layers, and Arch uses native mise state = absent" {
   run bash -c "cd '$CO' && '$(mise_bin)' -E work,machine-personal-macbook run remove-packages --dry-run"
   [ "$status" -eq 0 ]
   [[ "$output" == *"spotify"* && "$output" == *"discord"* && "$output" == *"jellyfin"* ]] || false
   [[ "$output" == *"allowlist (apt): "*"cmatrix"* ]] || false
-  [[ "$output" == *"allowlist (pacman): "*"cmatrix"* ]] || false
+  grep -q '^"pacman:cmatrix" = { state = "absent" }' "$CO/mise/config.work-linux-arch.toml"
   run bash -c "cd '$CO' && '$(mise_bin)' -E personal,machine-personal-macbook run remove-packages --dry-run"
   [ "$status" -eq 0 ]
   [[ "$output" != *"spotify"* ]] || false

@@ -22,7 +22,7 @@ run unless `MACHINE_SETUP_ALLOW_MUTATION=1` is set.
 | `05-inventory` | every declared package names a manager this setup uses and exists in the Homebrew API; App Store ids live only in the opt-in role; the skills pin is an exact tag |
 | `08-claude-profiles` | `claude-profile` and `claude-personal` give Claude Code the right config directory for one command, and change nothing otherwise |
 | `09-fix-brew-certs` | the CA bundle for brewed TLS clients replaces one the user may not write, and a current one is left alone |
-| `09-remove-packages` | `tasks/remove-packages` with `--pacman` and `--apt`: removes only listed installed packages, respects `--dry-run`, leaves undeclared packages alone |
+| `09-remove-packages` | `tasks/remove-packages` safely skips `--apt` on Linux hosts without `dpkg` (Arch uses native `state = "absent"`) |
 | `09-rex` | `tasks/platform/rex-repo-arch` (key trust, idempotent pacman.conf include, pacman sync) and `tasks/rex-server` (systemd user service) |
 | `09-system-update` | the system update: apt and snaps on Debian-family Linux, pacman on Arch-family Linux, Homebrew and Apple's updates on macOS, a restart-needing update only announced, failures and `--dry-run` |
 | `10-bootstrap` | a real bootstrap: mise, packages, casks, pre-existing Homebrew apps left alone |

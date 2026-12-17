@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Explicit removal allowlist (plan.md §4.4). Removes only the packages named on the command line, only
-# when they are installed, with the manager that owns them. It never prunes and never touches anything
-# that is not listed, so software the user installed by hand survives a converge.
+# Missing mise primitive: `state = "absent"` is only supported for pacman/scoop/zypper, not brew,
+# brew-cask, apt, or mas (ADR 0001 F-03). Removes only the packages named on the command line, only
+# when they are installed, with the manager that owns them; never prunes.
 #
-#   remove-packages [--brew "a b"] [--cask "a b"] [--zap "a b"] [--mas "id id"] [--apt "a b"] [--pacman "a b"] [--dry-run]
+#   remove-packages [--brew "a b"] [--cask "a b"] [--zap "a b"] [--mas "id id"] [--apt "a b"] [--dry-run]
 #
 # --zap casks are removed with Homebrew's `--zap` (their data too); --mas ids are App Store apps.
 set -euo pipefail
@@ -11,7 +11,7 @@ here=$(cd "$(dirname "$0")/.." && pwd)
 # shellcheck source=tasks/lib/platform.sh
 . "$here/tasks/lib/platform.sh"
 
-brew_list='' cask_list='' zap_list='' mas_list='' apt_list='' pacman_list='' dry=0
+brew_list='' cask_list='' zap_list='' mas_list='' apt_list='' dry=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --brew) brew_list=$2; shift 2 ;;
@@ -19,7 +19,6 @@ while [ $# -gt 0 ]; do
     --zap) zap_list=$2; shift 2 ;;
     --mas) mas_list=$2; shift 2 ;;
     --apt) apt_list=$2; shift 2 ;;
-    --pacman) pacman_list=$2; shift 2 ;;
     --dry-run) dry=1; shift ;;
     *) echo "remove-packages: unknown argument: $1" >&2; exit 2 ;;
   esac
@@ -41,7 +40,6 @@ say() { printf 'remove-packages: %s\n' "$*"; }
 plan() { if [ "$dry" = 1 ]; then say "would remove $1 $2 ($3)"; else say "removing $1 $2 ($3)"; fi; }
 
 say "allowlist (apt): ${apt_list:-<none>}"
-say "allowlist (pacman): ${pacman_list:-<none>}"
 say "allowlist (brew): ${brew_list:-<none>}"
 say "allowlist (cask): ${cask_list:-<none>}"
 say "allowlist (cask, zap): ${zap_list:-<none>}"
@@ -54,17 +52,6 @@ remove_apt() {
     if dpkg -s "$p" >/dev/null 2>&1; then
       plan apt "$p" "dpkg says installed"
       [ "$dry" = 1 ] || DEBIAN_FRONTEND=noninteractive as_root apt-get remove -y -qq "$p" >/dev/null
-    fi
-  done
-}
-
-remove_pacman() {
-  command -v pacman >/dev/null 2>&1 || return 0
-  local p
-  for p in $pacman_list; do
-    if pacman -Q "$p" >/dev/null 2>&1; then
-      plan pacman "$p" "pacman says installed"
-      [ "$dry" = 1 ] || as_root pacman -R --noconfirm "$p" >/dev/null
     fi
   done
 }
@@ -141,6 +128,6 @@ remove_mas() {
 }
 
 case "$os" in
-  Linux)  remove_apt; remove_pacman; remove_brew ;;
+  Linux)  remove_apt; remove_brew ;;
   Darwin) remove_brew; remove_casks; remove_mas ;;
 esac
