@@ -3,8 +3,10 @@
 [![ci](https://github.com/citypaul/machine-setup/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/citypaul/machine-setup/actions/workflows/ci.yml)
 [![licence: MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
 
-**One command turns a Mac or a Linux machine with nothing on it into a finished
-working machine. Run it again and it repairs whatever drifted.**
+**One command sets up a Mac or Linux machine from the declarations in this
+repository. Run it again to reapply managed state.**
+
+![machine-setup and mise converge macOS, Ubuntu, and Omarchy from one shared machine declaration](docs/images/hero-architecture.jpg)
 
 Packages, apps, dotfiles, language runtimes, git and SSH identity, macOS
 preferences and AI coding tools are all declared in this repository. The
@@ -42,13 +44,13 @@ whole. Read it for ideas, or fork it and
 | What | How | Declared in |
 |------|-----|-------------|
 | Command-line tools | Homebrew bottles, on macOS and on Linux | `mise.toml` |
-| Apps | Homebrew casks and the Mac App Store on macOS; the vendors' apt repositories and Flatpak on Debian-family Linux; native pacman packages (plus Omarchy's repository on Omarchy) and x86_64 Flatpak on Arch-family Linux | `mise/config.macos.toml`, `mise/config.desktop*.toml`, `mise/config.appstore.toml` |
-| Runtimes and developer CLIs | mise tools: Node, Rust, Terraform, and CLIs from npm and GitHub releases | `dotfiles/mise/.config/mise/conf.d/machine-setup.toml` |
-| Dotfiles | one folder per group, shaped like your home directory, linked file by file into `$HOME` | `dotfiles/<group>/` |
+| Apps | Homebrew casks and the Mac App Store on macOS; vendor apt repositories and Flatpak on Ubuntu; native pacman packages (plus Omarchy's repository) and x86_64 Flatpak on Arch-family Linux; direct release feeds for Talat and Herdr, and a downloaded Ghostty `.deb` on Ubuntu | `mise/config.macos.toml`, `mise/config.desktop*.toml`, `mise/config.appstore.toml`, `tasks/talat`, `tasks/herdr-app`, `tasks/ghostty-linux` |
+| Runtimes and developer CLIs | mise tools: Node, Rust, Terraform, and CLIs from npm, GitHub releases and HTTP downloads | `dotfiles/mise/.config/mise/conf.d/machine-setup.toml` |
+| Dotfiles | groups linked file by file into `$HOME`, with explicit rendered or copied entries for Git, SSH and GnuPG | `mise.toml`, `dotfiles/<group>/` |
 | Identity | git config rendered per machine, GPG public keys, YubiKey commit signing, SSH config that uses the 1Password agent | `dotfiles/git/`, `dotfiles/gnupg/`, `dotfiles/ssh/`, `tasks/gpg-setup` |
 | macOS preferences | Finder, keyboard, the Dock, a LaunchAgent that gives GUI apps the shell's `PATH` | `mise/config.macos.toml`, `mise/config.desktop-macos.toml` |
-| AI coding tools | Claude Code, Codex, Gemini CLI and OpenCode; skills at a pinned release; a settings merge that keeps hooks other tools added | `tasks/claude-skills`, `tasks/merge-claude-settings` |
-| Software you no longer want | removed by name, from an explicit list | the `remove_*` variables in `mise.toml` and the layer files |
+| AI coding tools | Claude Code, Codex, Gemini CLI, OpenCode, Antigravity, Oh My Pi, Pi, Task Master and agent-browser; pinned skills and a settings merge that keeps other tools' hooks | `mise.toml`, `mise/config.desktop.toml`, `dotfiles/mise/.config/mise/conf.d/machine-setup.toml`, `tasks/claude-skills`, `tasks/merge-claude-settings` |
+| Software you no longer want | explicit removals; Homebrew-owned casks on the zap list also lose their data | `remove_*` variables in `mise.toml` and layers; native pacman `state = "absent"` in `mise/config.work-linux-arch.toml` |
 
 ## Why it is built this way
 
@@ -59,21 +61,26 @@ whole. Read it for ideas, or fork it and
 - **It starts from nothing.** The first run needs no git, no Homebrew and no
   Xcode Command Line Tools. It installs its own prerequisites, then a pinned
   version of mise, so every machine runs the same engine.
-- **It converges; it never upgrades by surprise.** Running it again installs
-  what is missing and repairs what drifted. Nothing is upgraded until you run
-  `machine-setup update`, which shows its plan first.
+- **Converge and upgrade are separate jobs.** Normal package convergence
+  installs missing declarations; `machine-setup update` plans upgrades.
+  Bootstrap also runs a system update until its success marker exists and
+  applies changed mise and skills pins. Talat, Herdr and some other apps
+  update themselves. Advisory tasks and marker-based installs have
+  [limits](docs/known-gaps.md).
 - **Removal is a list, never a prune.** A package is removed only when a layer
-  names it. Software you installed by hand is left alone, and
-  `machine-setup check` reports any Homebrew package that no layer declares.
-- **Secrets stay in 1Password.** No secret is written to the repository, to a
-  rendered file, to a dry run or to a log. A task that needs one reads it from
-  the 1Password CLI at the moment it runs.
+  names it, including hand-installed software on those lists. Other undeclared
+  software stays. `machine-setup check` warns about undeclared Homebrew formula
+  leaves and casks, except accepted `unmanaged_*` entries and renamed-cask links.
+- **Conquer uses browser login.** It joins through OIDC, without reading a
+  secret from 1Password. Bootstrap can gate secret-bearing roles on `op whoami`,
+  but `secret_envs` is empty and no current role uses that gate.
 - **It can take over a machine you already use.** Dotfiles that GNU Stow
-  manages are migrated in one journaled step that rolls back exactly if any
-  part fails. See [Taking over a machine](docs/taking-over-a-machine.md).
-- **It is proved on clean machines.** Every pull request runs the whole test
-  suite, including a real install, on clean Ubuntu and Arch Linux containers
-  and on a macOS runner. See [How it is tested](#how-it-is-tested).
+  manages are migrated with rollback for recorded operations. Prerequisites,
+  hooks and partially failed applies can leave changes; back up first. See
+  [Taking over a machine](docs/taking-over-a-machine.md).
+- **It is tested on clean machines.** Pull requests run real installs on
+  Ubuntu and Arch Linux containers and a macOS runner. Desktop and user-session
+  coverage needs VMs; see [How it is tested](#how-it-is-tested).
 
 ## Set up a machine
 
@@ -92,13 +99,24 @@ Three flags describe the machine:
 
 | Flag | Chooses | Values in this repository |
 |------|---------|---------------------------|
-| `--profile` | personal or work. Personal-only apps never reach a work machine, and switching to `work` removes them. | `personal`, `work` |
-| `--role` | optional sets, any number of them. Leave it out for a headless machine. | `desktop` (a machine with a screen), `appstore` (Mac App Store apps), `conquer` (Paul's private network) |
+| `--profile` | personal or work. Work omits personal declarations and removes its explicitly listed apps; `epubcheck` is not removed. | `personal`, `work` |
+| `--role` | complete desired role list; repeat the flag or separate names with commas. A supplied list replaces saved roles; omission keeps them. | `desktop` (a machine with a screen), `appstore` (Mac App Store apps), `conquer` (Paul's private network) |
 | `--machine` | a name for this machine, so it can carry its own exceptions. | `personal-macbook` (Paul's MacBook Pro), `vm` (a test VM), `ci` (the CI runners) |
 
-In a VM, use `--machine vm`. The run asks for your sudo password once,
-installs everything, and ends by asking you to log out and back in. The choices are saved, so later runs need no
-flags. `--dry-run` shows what would change and changes nothing.
+In a VM, use `--machine vm`. Bootstrap asks for sudo authentication when needed
+and refreshes it if it prompted; an existing sudo timestamp is reused without
+a refresher. It applies the selection, then asks you to log out and back in.
+Choices are saved, so later runs need no flags.
+
+`--dry-run` previews convergence, but can first install prerequisites and mise,
+clone the checkout, save selection and trust, and create a migration journal
+(or install `jq` for that preview). It is not a no-write mode.
+
+For a headless Linux setup, use a selection without desktop roles and a machine
+layer without desktop overrides. `vm` and `personal-macbook` select desktop
+dotfiles; macOS installs some GUI apps even without `desktop`. There is no flag
+to clear all saved roles. Before switching `personal-macbook` to work, provide
+a [work-compatible Dock](docs/bootstrap.md#less-common-commands).
 
 [The first install and `bootstrap.sh`](docs/bootstrap.md) lists what a run
 does in order, every flag and the exit codes. If the machine already has
@@ -113,14 +131,20 @@ from any directory.
 
 | Command | What it does | Flags |
 |---------|--------------|-------|
-| `machine-setup update` | Upgrades this computer on purpose: the system's own packages (apt and snaps on Debian/Ubuntu, pacman on Arch/Omarchy; Homebrew and Apple's updates on macOS, never a restart), then the declared packages and tools. Nothing else ever upgrades. | `--dry-run` shows the plan and changes nothing. `--yes` applies it without asking. With neither, it shows the plan and asks. |
-| `machine-setup self-update` | Updates machine-setup itself: fast-forwards its checkout to the newest commit of its branch and lists what arrived. It changes nothing else on the computer. | `--dry-run` lists what would arrive. |
-| `machine-setup converge` | Applies the repository to this machine: installs what is declared and missing, repairs what drifted, removes what the removal lists name. Upgrades nothing. | `--dry-run` previews. Other flags are passed to `bootstrap.sh`. |
-| `machine-setup check` | Checks this machine against the repository and reports each result as `OK`, `WARN` or `FAIL`. | none |
+| `machine-setup update` | Upgrades the system's own packages (apt and snaps on Debian/Ubuntu, pacman on Arch/Omarchy; Homebrew and Apple's updates on macOS, never a restart), then declared packages and tools. | `-n`/`--dry-run` previews without applying upgrades. `-y`/`--yes` applies without asking. Otherwise asks at a terminal; without one, prints the plan and exits. |
+| `machine-setup self-update` | Fetches and fast-forwards the checkout to its branch's upstream, listing incoming commits. | `-n`/`--dry-run` still fetches Git metadata, but leaves working files and branch position unchanged. |
+| `machine-setup converge` | Applies managed state and explicit removals, with the first-update and pin exceptions above. Runs bootstrap with `--yes`. | `--dry-run` previews convergence with the preliminary writes described above. Other flags go to `bootstrap.sh`. |
+| `machine-setup check` | Reports `OK`, `WARN`, `FAIL` and `info` against the repository. | `--checkout <dir>` checks another checkout. |
 | `machine-setup help`, `--version` | The commands and exit codes; the commit and the checkout the command runs from. | |
 
-Exit codes: `0` done. `1` the command ran and failed, or `check` found
-something to fix. `2` an unknown command or flag.
+Exit codes: `0` done (`check` may still have warnings). `1` a command failed,
+or `check` reported a `FAIL`. `2` invalid command, arguments or selection;
+see [bootstrap's exit codes](docs/bootstrap.md#exit-codes).
+
+`MACHINE_SETUP_SKIP_SYSTEM_UPDATE=1 machine-setup update --yes` skips only the
+system-update step; declared packages and tools still upgrade. Update uses
+noninteractive sudo: `--yes` does not authenticate it. Non-root callers need
+usable sudo credentials, for example from `sudo -v`, or passwordless sudo.
 
 `machine-setup check` on a converged MacBook (some lines left out):
 
@@ -139,11 +163,13 @@ Two things to know:
   computer's packages and leaves the repository alone. `self-update` changes
   the repository checkout and leaves the computer alone; run
   `machine-setup converge` afterwards to apply what arrived.
-- **`self-update` only fast-forwards.** If the checkout has commits or edits
-  of its own, it stops, changes nothing, and prints the `git status` command
-  that shows them.
+- **`self-update` only fast-forwards.** Git rejects an update it cannot
+  fast-forward or apply. Nonconflicting local edits may survive; a locally
+  ahead branch with no incoming commits can report “already up to date”.
 
 ## How a machine is described
+
+![Five configuration layers: Base -> OS & Family -> Profile -> Roles -> Machine; later layers override earlier ones](docs/images/layered-config.jpg)
 
 A machine is the sum of its layers. Each layer is one mise config file, and
 for the same key the later file wins:
@@ -151,10 +177,10 @@ for the same key the later file wins:
 ```text
 mise.toml                              every machine
 └─ mise/config.<os>.toml               macOS or Linux, chosen automatically
-   └─ mise/config.<os>-<family>.toml   Linux distro family (`debian` or `arch`)
-      └─ mise/config.<profile>.toml    --profile personal | work
-         └─ mise/config.<role>.toml    each --role, with OS/family/distro overlays where needed
-            └─ mise/config.machine-<id>.toml   --machine <id>
+   └─ mise/config.<os>-<family>.toml   Linux family, then a distro overlay if present
+      └─ mise/config.<profile>.toml    profile + OS/family/distro overlays
+         └─ mise/config.<role>.toml    each role + OS/family/distro overlays
+            └─ mise/config.machine-<id>.toml   machine + OS/family/distro overlays
 ```
 
 Adding a tool to every machine is one line in `mise.toml`:
@@ -174,12 +200,16 @@ An app that only a personal desktop Mac gets is one line in
 Add its name to `remove_cask_profile` in `mise/config.work.toml` as well, so
 that switching the machine to the work profile removes it.
 
-Two rules are not obvious:
+Three rules are not obvious:
 
 - **Dotfile-group lists replace, they do not merge.** A role or machine file
   states its complete list of groups.
-- **Each layer names its own removals.** A layer adds to a `remove_*` variable,
-  and one task joins them into the list of packages to remove.
+- **Removal declarations are explicit.** `remove-packages` concatenates only
+  the base, profile and machine `remove_*` variables. Arch also uses native
+  pacman `state = "absent"`. Homebrew-owned zap casks lose their data; mise-owned
+  casks instead have their recorded app bundles and Caskroom entries removed.
+- **Hooks replace per key.** An overlay setting `post-packages`, for example,
+  must restate earlier commands it still needs.
 
 [How a machine is described](docs/configuration.md) has the full table of
 layers, the dotfile groups and where everything lives.
@@ -196,21 +226,22 @@ them lives in one place:
 | Your GPG public keys | `files/gpg-public-keys.asc` |
 | Your packages and apps | the `[bootstrap.packages]` tables in `mise.toml` and `mise/config.*.toml` |
 | Your dotfiles | the files under `dotfiles/<group>/` |
-| Your AI tooling | `tasks/claude-skills` installs Paul's `CLAUDE.md`, skills and agents at the release `claude_skills_version` pins; point it at yours, or take it out of the `bootstrap` task's `depends` list in `mise.toml` |
+| Your AI tooling | replace the installer in `tasks/claude-skills` with yours, keeping its task name and dependency ordering; `bootstrap`, `merge-claude-settings` and `herdr-integrations` depend on it |
 | A role you do not need | `mise/config.conquer*.toml` joins Paul's private network; delete the files |
 | Your machines | add `mise/config.machine-<id>.toml` for any machine that needs its own exceptions |
 
-Then run the tests. The safe ones run on any machine in a fresh `HOME` and
-change nothing outside it:
+Then run the tests. Safe tests use temporary homes and checkouts with stubbed
+managers; the harness may also cache bats under `.cache/bats-core`:
 
 ```bash
 test/run.sh
 ```
 
-They check, among other things, that every package you declared exists in the
-Homebrew API. Some of them state Paul's own choices, such as which dotfile
-groups each machine gets; change those to state yours. Push to your fork and the CI workflow runs a real
-install on clean Ubuntu and Arch Linux containers and a macOS runner.
+With network access, they check unqualified Homebrew formula and cask names
+against the Homebrew API; tapped packages and other managers are not queried.
+Some tests state Paul's own choices, such as which dotfile groups each machine
+gets; change those to state yours. Push to `main` or open a pull request in your
+fork to run real installs on Ubuntu/Arch containers and a macOS runner.
 
 ## How it is tested
 
@@ -225,14 +256,16 @@ The suite is [bats](https://github.com/bats-core/bats-core) files under
   preferences. They refuse to run unless `MACHINE_SETUP_ALLOW_MUTATION=1` is
   set, and belong on a VM or a CI runner.
 
-GitHub Actions runs both kinds on every push and pull request: in an
-`ubuntu:24.04` container and an `archlinux:base` container, as root, from
-nothing, and on a `macos-15` runner.
+GitHub Actions invokes both kinds on pushes to `main` and pull requests: in an
+`ubuntu:24.04` container and an `archlinux:base` container, as root with harness
+prerequisites preinstalled, and on a `macos-15` runner. CI excludes `desktop`; Linux Conquer
+tests and user-session checks skip without systemd. macOS skips the real
+system update. Safe tests needing mise can skip before bootstrap installs it.
 
 Beyond CI, the one-line install has been run on machines restored to a clean
 snapshot. On 2026-11-22 it passed on Ubuntu 26.04 (arm64) and on macOS 27
-(arm64), each in one uninterrupted run, with the whole suite passing
-afterwards. [ADR 0001](docs/adr/0001-orchestrator.md) records that run as
+(arm64), each in one uninterrupted run, followed by suite runs with no failures
+(15 Ubuntu and 14 macOS skips). [ADR 0001](docs/adr/0001-orchestrator.md) records that run as
 E-29. Paul's own MacBook Pro has run from `main` since 2026-11-21.
 
 [Tests](docs/testing.md) lists what each test file proves and how to run them.
@@ -243,9 +276,9 @@ E-29. Paul's own MacBook Pro has run from `main` since 2026-11-21.
 |----------|-------|
 | macOS on Apple Silicon | supported; in daily use |
 | Ubuntu, arm64 and x86_64 | supported; tested as described above |
-| Omarchy / Arch Linux, arm64 and x86_64 | supported; tested on `archlinux:base` in CI and on Omarchy VMs |
-| Other Debian- and Arch-family distributions | accepted by `bootstrap.sh` when `/etc/os-release` names them; `--os-family debian` or `--os-family arch` forces the choice for a derivative it does not recognise |
-| macOS on Intel | untested; the `desktop` role is known to stop at the Dock, which pins an app that ships for Apple Silicon only |
+| Omarchy / Arch Linux, arm64 and x86_64 | declared support; `archlinux:base` CI covers the base path. The documented E-29 VM result does not cover Omarchy; see the [rehearsal workflow](docs/testing.md#trying-it-on-a-vm). |
+| Other Debian- and Arch-family distributions | family detection and base layers exist; `--os-family debian` or `arch` overrides detection. The Debian-family desktop layer assumes Ubuntu for Docker and Ghostty. |
+| macOS on Intel | untested; Homebrew prerequisite detection, removal, certificate repair and GPG pinentry assume `/opt/homebrew`. Talat blocks the desktop Dock; Herdr skips Intel. |
 | Other Linux families, Windows | not supported; `bootstrap.sh` exits with code `2` and changes nothing |
 
 The limits that matter most before you rely on it:
@@ -253,12 +286,14 @@ The limits that matter most before you rely on it:
 - The `desktop` role on Linux covers fewer apps than on macOS; on Ubuntu/Debian
   the 1Password desktop app exists for x86_64 only (Omarchy ships it for both
   x86_64 and arm64 in `[omarchy]`), and Todoist's Linux desktop app is x86_64 only.
-- macOS settings that need admin rights or extra permissions are not managed.
-- When it takes over a machine you already use, the dotfile migration rolls
-  back on failure but the install after it does not. Back up first.
+- Some macOS settings and permissions remain manual, including automatic
+  software-update checks, App Management and Notification Center banner time.
+- Migration rollback covers recorded operations, not prerequisite or hook
+  effects or every output of a failed apply. Later convergence is not rolled
+  back. Back up first.
 
-[Known gaps](docs/known-gaps.md) is the complete list, with the reason for
-each.
+[Known gaps](docs/known-gaps.md) records these limits and manual follow-ups,
+including browser provisioning on Linux arm64 and Ubuntu Ghostty upgrades.
 
 ## Documentation
 
