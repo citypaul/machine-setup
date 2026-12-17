@@ -13,6 +13,7 @@
 # Doist builds Todoist for x86_64 Linux only: Flathub's package repackages Doist's snap, and neither has an arm64 build.
 "flatpak-user:com.todoist.Todoist" = { os = "linux/x64" }
 
+# Hooks replace per key across files (ADR 0001 F-37), so restate rex-repo-arch from linux-arch.
 [bootstrap.hooks]
-pre-packages = ["mise run flathub"]
+pre-packages = ["mise run rex-repo-arch", "mise run flathub"]
 post-packages = ["mise run fix-brew-certs", "mise run remove-packages", "mise run docker-group"]

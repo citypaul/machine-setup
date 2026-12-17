@@ -32,6 +32,8 @@ done
 [ -n "$checkout" ] || { echo "prepare-omarchy: --checkout is required" >&2; exit 2; }
 [ -n "$mise_bin" ] || mise_bin=$(find_mise || true)
 
+export PATH="$PATH:/opt/homebrew/bin:/home/linuxbrew/.linuxbrew/bin"
+
 log() { printf 'machine-setup: %s\n' "$*"; }
 # Close inherited fds above 2 before invoking mise (ADR 0001 F-41).
 # shellcheck disable=SC2016
@@ -65,68 +67,85 @@ backup_non_git_repos() {
   done <<<"$repo_rels"
 }
 
+canonical_file() {
+  local dir
+  dir=$(cd "$(dirname "$1")" 2>/dev/null && pwd -P) || return 1
+  printf '%s/%s\n' "$dir" "$(basename "$1")"
+}
+
+resolve_link_target() {
+  local link=$1 dest
+  dest=$(readlink "$link") || return 1
+  case "$dest" in /*) ;; *) dest="$(dirname "$link")/$dest" ;; esac
+  [ -e "$dest" ] || return 1
+  canonical_file "$dest"
+}
+
+is_in_list() {
+  local needle=$1 item
+  shift
+  for item in "$@"; do
+    [ "$item" = "$needle" ] && return 0
+  done
+  return 1
+}
+
 backup_colliding_dotfiles() {
   [ -n "$mise_bin" ] && [ -x "$mise_bin" ] || return 0
-  local dot_json colliding rel p
+  command -v jq >/dev/null 2>&1 || return 0
+  local dot_json p root src rel target dest real_t real_s is_collision
   dot_json=$(cd "$checkout" && stdio_only "$mise_bin" dot status --json 2>/dev/null || true)
   [ -n "$dot_json" ] || return 0
-  # shellcheck disable=SC2016  # perl's own variables
-  colliding=$(printf '%s' "$dot_json" | perl -MCwd -MJSON::PP -MFile::Find -e '
-    my $home = $ENV{HOME};
-    my $raw = do { local $/; <STDIN> };
-    my $data = eval { decode_json($raw) };
-    exit 0 unless ref($data) eq "HASH" && ref($data->{files}) eq "ARRAY";
-    my (%skip, @roots);
-    for my $f (@{$data->{files}}) {
-      next unless ref($f) eq "HASH";
-      my $m = $f->{mode} // "";
-      if ($m eq "copy" || $m eq "template") {
-        my $t = $f->{target} // "";
-        $t =~ s/^~\//$home\//;
-        $skip{$t} = 1;
-      } elsif ($m eq "symlink-each") {
-        my $s = $f->{source} // "";
-        $s =~ s/^~\//$home\//;
-        $s =~ s/\/+$//;
-        push @roots, $s if -d $s;
-      }
-    }
-    my %seen;
-    for my $root (@roots) {
-      File::Find::find({
-        wanted => sub {
-          return unless -f $_ && !-l $_;
-          return if /\.tera$/;
-          my $rel = substr($File::Find::name, length($root) + 1);
-          my $t = "$home/$rel";
-          return if $skip{$t} || $seen{$t}++;
-          my $is_collision = 0;
-          if (-l $t) {
-            my $dest = readlink($t) // "";
-            my $real_t = Cwd::abs_path($t) // "";
-            my $real_s = Cwd::abs_path($File::Find::name) // "";
-            $is_collision = 1 if $dest ne $File::Find::name && ($real_t eq "" || $real_t ne $real_s);
-          } elsif (-e $t) {
-            $is_collision = 1;
-          }
-          print "$rel\n" if $is_collision;
-        },
-        no_chdir => 1,
-      }, $root);
-    }
-  ' 2>/dev/null || true)
-  [ -n "$colliding" ] || return 0
-  while IFS= read -r rel; do
-    [ -n "$rel" ] || continue
-    p="$HOME/$rel"
-    if [ "$dry_run" = 1 ]; then
-      log "omarchy: dry run: would back up pre-existing path $p to $backup_dir/$rel"
-    else
-      mkdir -p "$(dirname "$backup_dir/$rel")"
-      mv "$p" "$backup_dir/$rel"
-      log "omarchy: backed up pre-existing $p to $backup_dir/$rel"
-    fi
-  done <<<"$colliding"
+
+  local skip_targets=() roots=() seen_targets=()
+  while IFS= read -r p; do
+    [ -n "$p" ] || continue
+    skip_targets+=("${p/#\~/$HOME}")
+  done < <(printf '%s' "$dot_json" | jq -r '.files[]? | select(.mode == "copy" or .mode == "template") | .target // empty' 2>/dev/null || true)
+
+  while IFS= read -r p; do
+    [ -n "$p" ] || continue
+    p="${p/#\~/$HOME}"
+    p="${p%/}"
+    [ -d "$p" ] && roots+=("$p")
+  done < <(printf '%s' "$dot_json" | jq -r '.files[]? | select(.mode == "symlink-each") | .source // empty' 2>/dev/null || true)
+
+  [ ${#roots[@]} -gt 0 ] || return 0
+
+  for root in "${roots[@]}"; do
+    while IFS= read -r -d '' src; do
+      case "$src" in *.tera) continue ;; esac
+      rel="${src#"$root"/}"
+      target="$HOME/$rel"
+      is_in_list "$target" ${skip_targets[@]+"${skip_targets[@]}"} && continue
+      is_in_list "$target" ${seen_targets[@]+"${seen_targets[@]}"} && continue
+      seen_targets+=("$target")
+
+      is_collision=0
+      if [ -L "$target" ]; then
+        dest=$(readlink "$target" 2>/dev/null || true)
+        if [ "$dest" != "$src" ]; then
+          real_t=$(resolve_link_target "$target" || true)
+          real_s=$(canonical_file "$src" || true)
+          if [ -z "$real_t" ] || [ "$real_t" != "$real_s" ]; then
+            is_collision=1
+          fi
+        fi
+      elif [ -e "$target" ]; then
+        is_collision=1
+      fi
+
+      if [ "$is_collision" = 1 ]; then
+        if [ "$dry_run" = 1 ]; then
+          log "omarchy: dry run: would back up pre-existing path $target to $backup_dir/$rel"
+        else
+          mkdir -p "$(dirname "$backup_dir/$rel")"
+          mv "$target" "$backup_dir/$rel"
+          log "omarchy: backed up pre-existing $target to $backup_dir/$rel"
+        fi
+      fi
+    done < <(find "$root" -type f -print0 | sort -z)
+  done
 }
 
 backup_non_git_repos

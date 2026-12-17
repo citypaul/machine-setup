@@ -41,7 +41,7 @@ jobs:
           pacman-key --init
           pacman-key --populate archlinux
           pacman -Sy --noconfirm archlinux-keyring
-          pacman -Syu --noconfirm --needed bats jq perl
+          pacman -Syu --noconfirm --needed bats jq perl diffutils
       - uses: actions/checkout@v7
       - run: MACHINE_SETUP_ALLOW_MUTATION=1 test/run.sh
   macos:

@@ -49,10 +49,21 @@ setup() { require_mutation; }
 @test "the representative casks are installed (macOS)" {
   skip_unless_macos
   local app
-  for app in 1Password Ghostty "Visual Studio Code"; do
+  for app in 1Password Ghostty Rex "Visual Studio Code"; do
     [ -d "/Applications/$app.app" ] || { echo "missing /Applications/$app.app"; return 1; }
   done
   [ -x /opt/homebrew/bin/code ]
+  [ -x /opt/homebrew/bin/rex ]
+}
+
+@test "Rex is installed on every machine (cask on macOS, Superlogical repo on Linux)" {
+  run zsh -lc 'command -v rex && (rex version || rex --version)'
+  [ "$status" -eq 0 ]
+  if is_debian; then
+    apt-cache policy rex | grep -q 'pkgs.superlogical.com'
+  elif is_arch; then
+    pacman -Q rex >/dev/null
+  fi
 }
 
 @test "a Homebrew-owned declared cask was counted as installed and left untouched (macOS)" {

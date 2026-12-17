@@ -259,9 +259,13 @@ run = "tasks/update"
 description = "Install the gh extensions (gh-stack) once gh is signed in"
 run = "tasks/gh-extensions"
 
+[tasks.rex-server]
+description = "Install and start the Rex personal server user service on Linux (no-op on macOS or without systemd)"
+run = "bash tasks/rex-server"
+
 [tasks.bootstrap]
 description = "Imperative setup that runs after tools on every bootstrap"
-depends = ["merge-claude-settings", "install-browsers", "claude-skills", "herdr-integrations", "herdr-app", "gpg-setup", "talat", "gh-extensions"]
+depends = ["merge-claude-settings", "install-browsers", "claude-skills", "herdr-integrations", "herdr-app", "gpg-setup", "talat", "gh-extensions", "rex-server"]
 run = "true"
 
 [tasks.fix-brew-certs]

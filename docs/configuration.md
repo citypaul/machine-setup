@@ -45,11 +45,13 @@ file at once.
 [Rex](https://www.superlogical.com/rex) is the primary terminal. Its `init.lua`
 binds nothing on purpose, so Rex's default key bindings always win; the tmux,
 Zellij, Alacritty and Ghostty groups are still deployed but are not carried
-into Rex. Rex is a beta with no Homebrew cask or public download, so nothing
-here installs the app: install it by hand into `~/Applications`. For the same
-reason it is not pinned in the Dock, where every listed app must already
-exist. Theme and font live in Rex's Settings window, not in `init.lua`. After
-editing the file, run `rex config check`, then `rex config reload`.
+into Rex. Rex is installed on every machine: on macOS via `brew-cask:rex-app`
+(and pinned in the desktop Dock), and on Linux via Superlogical's native `rex`
+package repositories (`apt` on Debian/Ubuntu with an apt pin above Debian's
+Perl `rex`, `pacman` `[rex]` on Arch/Omarchy) plus `tasks/rex-server` to enable
+the per-user systemd service when a user session is running. Theme and font live
+in Rex's Settings window, not in `init.lua`. After editing the file, run
+`rex config check`, then `rex config reload`.
 
 ## Secrets and 1Password
 

@@ -212,3 +212,11 @@ arrange_sshd() {
   [ -n "${lines[0]}" ]
   [[ "${lines[1]}" == "$HOME/.local/share/mise/shims:$HOME/.local/bin:"* ]] || false
 }
+
+@test "on Linux with a systemd user session, the Rex personal server user service is active" {
+  skip_unless_linux
+  systemctl --user show-environment >/dev/null 2>&1 || skip "no user systemd session here (container)"
+  run systemctl --user is-active rex
+  [ "$status" -eq 0 ]
+  [ "$output" = "active" ]
+}

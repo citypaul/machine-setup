@@ -132,7 +132,7 @@ removal_plan_for() { (cd "$CO" && mise -E "$1" run remove-packages --dry-run 2>/
   for want in zsh git curl ca-certificates jq tree build-essential pinentry-curses; do
     grep -q "^\"apt:$want\"" "$CO/mise/config.linux-debian.toml" || { echo "missing apt:$want"; return 1; }
   done
-  for want in zsh git curl ca-certificates jq tree base-devel pinentry; do
+  for want in zsh git curl ca-certificates jq tree diffutils base-devel pinentry rex; do
     grep -q "^\"pacman:$want\"" "$CO/mise/config.linux-arch.toml" || { echo "missing pacman:$want"; return 1; }
   done
 }
@@ -212,11 +212,26 @@ removal_plan_for() { (cd "$CO" && mise -E "$1" run remove-packages --dry-run 2>/
 # The Dock list a file declares, as comma-separated app names.
 dock_of() { sed -n '/^\[bootstrap.macos.dock\]/,/^\]/p' "$CO/$1" | sed -n 's|.*/\([^/]*\)\.app",.*|\1|p' | tr '\n' ','; }
 
-@test "the Dock leads with Slack and pins Talat after FluidVoice, on the desktop role and on personal-macbook (D-38)" {
-  [[ "$(dock_of mise/config.desktop-macos.toml)" == "Slack,Fantastical,"* ]] || false
+@test "the Dock leads with Slack, pins Rex before Alacritty, and pins Talat after FluidVoice (D-38)" {
+  [[ "$(dock_of mise/config.desktop-macos.toml)" == "Slack,Fantastical,Rex,Alacritty,"* ]] || false
   [[ "$(dock_of mise/config.desktop-macos.toml)" == *",FluidVoice,Talat,Obsidian," ]] || false
-  [[ "$(dock_of mise/config.machine-personal-macbook.toml)" == "Slack,Spotify,Fantastical,"* ]] || false
+  [[ "$(dock_of mise/config.machine-personal-macbook.toml)" == "Slack,Spotify,Fantastical,Rex,Alacritty,"* ]] || false
   [[ "$(dock_of mise/config.machine-personal-macbook.toml)" == *",FluidVoice,Talat,Obsidian," ]] || false
+}
+
+@test "Rex is declared across all three platforms, pinned on Debian, and keeps rex-repo-arch on Arch desktop" {
+  grep -q '^"brew-cask:rex-app" = "latest"' "$CO/mise/config.macos.toml"
+  grep -q '^"apt:rex" = "latest"' "$CO/mise/config.linux-debian.toml"
+  grep -q 'pkgs.superlogical.com/rex/apt' "$CO/mise/config.linux-debian.toml"
+  grep -q 'Pin-Priority: -1' "$CO/mise/config.linux-debian.toml"
+  grep -q '^"pacman:rex" = "latest"' "$CO/mise/config.linux-arch.toml"
+  grep -q 'pkgs.superlogical.com/rex/arch/stable/\$arch' "$CO/mise/config.linux-arch.toml"
+  # Hooks replace per key across files (F-37): desktop-linux-arch must keep rex-repo-arch beside flathub.
+  local base_hook desk_hook
+  base_hook=$(sed -n '/^\[bootstrap.hooks\]/,/^$/p' "$CO/mise/config.linux-arch.toml" | grep '^pre-packages')
+  desk_hook=$(sed -n '/^\[bootstrap.hooks\]/,/^$/p' "$CO/mise/config.desktop-linux-arch.toml" | grep '^pre-packages')
+  [[ "$base_hook" == *'"mise run rex-repo-arch"'* ]] || false
+  [[ "$desk_hook" == *'"mise run rex-repo-arch"'*'"mise run flathub"'* ]] || false
 }
 
 @test "on a desktop Mac, Talat is installed in the post-dotfiles hook, before the Dock phase, and the login shell is still set (D-38)" {
