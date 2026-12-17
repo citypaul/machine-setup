@@ -438,14 +438,14 @@ take_over_stow() {   # take_over_stow dry|real
   migrated=1
 }
 
-# Omarchy pre-populates regular files/symlinks and a non-git ~/.config/nvim (LazyVim).
-# Delegate pre-bootstrap backup to tasks/prepare-omarchy on Omarchy non-Stow homes.
+# Omarchy pre-populates a non-git ~/.config/nvim (LazyVim), which [bootstrap.repos] cannot overwrite.
+# Delegate non-git repo backup to tasks/prepare-omarchy; dotfile collisions use mise --force-dotfiles.
 prepare_omarchy() {   # prepare_omarchy dry|real
   [ "$distro" = omarchy ] || return 0
   if [ "$1" = dry ]; then
-    bash "$checkout/tasks/prepare-omarchy" --checkout "$checkout" --envs "$envs" --mise "$MISE" --dry-run
+    bash "$checkout/tasks/prepare-omarchy" --checkout "$checkout" --envs "$envs" --dry-run
   else
-    bash "$checkout/tasks/prepare-omarchy" --checkout "$checkout" --envs "$envs" --mise "$MISE"
+    bash "$checkout/tasks/prepare-omarchy" --checkout "$checkout" --envs "$envs"
   fi
 }
 
@@ -476,8 +476,17 @@ if ! "$MISE" settings get trusted_config_paths 2>/dev/null | grep -qF "\"$checko
 fi
 "$MISE" trust --quiet >/dev/null 2>&1 || true
 if [ "$dry_run" = 1 ]; then
-  if stow_managed; then take_over_stow dry; else prepare_omarchy dry; fi
-  "$MISE" bootstrap --dry-run
+  if stow_managed; then
+    take_over_stow dry
+    "$MISE" bootstrap --dry-run
+  else
+    prepare_omarchy dry
+    if [ "$distro" = omarchy ]; then
+      "$MISE" bootstrap --dry-run --force-dotfiles
+    else
+      "$MISE" bootstrap --dry-run
+    fi
+  fi
   exit 0
 fi
 if stow_managed; then take_over_stow real; fi
@@ -486,11 +495,15 @@ system_update_once
 log "converging with mise bootstrap"
 # --update refreshes package metadata (apt/pacman) so a repository added in this run (pre-packages files) is usable.
 # Services need systemd as PID 1; in a container (CI, WSL1) mise refuses the change (ADR 0001 F-36).
+set --
 if [ "$os" = linux ] && [ ! -d /run/systemd/system ]; then
   log "no systemd on this machine: declared services are installed but not enabled or started"
-  set -- --skip services
-else
-  set --
+  set -- "$@" --skip services
+fi
+# On Omarchy (non-Stow homes), let mise natively overwrite pre-seeded dotfiles (--force-dotfiles
+# saves replaced files in mise's dotfile history).
+if [ "$distro" = omarchy ] && [ "$migrated" = 0 ]; then
+  set -- "$@" --force-dotfiles
 fi
 stdio_only "$MISE" bootstrap --update --yes "$@"
 [ "$migrated" = 0 ] || stdio_only "$MISE" run check-machine || log "check-machine reports something to fix (above)"

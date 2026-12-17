@@ -8,7 +8,7 @@ setup() {
   BIN="$BATS_TEST_TMPDIR/bin"; mkdir -p "$BIN"
   BARE="$BATS_TEST_TMPDIR/bare"; mkdir -p "$BARE"
   local tool path
-  for tool in bash sh env dirname id mktemp rm chmod awk grep tee sed tr cat mkdir install; do
+  for tool in bash sh env dirname id mktemp rm chmod awk grep tee sed tr cat mkdir; do
     path=$(type -P "$tool") && ln -s "$path" "$BARE/$tool"
   done
   export CALLS="$BATS_TEST_TMPDIR/calls" FAKE_SUDO=passwordless FAKE_SUDO_STATE="$BATS_TEST_TMPDIR/sudo-unlocked"
@@ -32,8 +32,11 @@ EOF'
 
   local pconf="$BATS_TEST_TMPDIR/pacman.conf" rconf="$BATS_TEST_TMPDIR/rex.d/rex.conf" trustdb="$BATS_TEST_TMPDIR/trustdb.gpg"
   printf '[options]\nArchitecture = auto\n' > "$pconf"
+  mkdir -p "$(dirname "$rconf")"
+  printf '[rex]\nSigLevel = Required DatabaseRequired\nServer = https://pkgs.superlogical.com/rex/arch/stable/$arch\n' > "$rconf"
 
-  # First run (missing trustdb & repo conf): initializes keyring, adds key, lsigns primary key, writes repo conf, appends Include, syncs.
+  # First run (missing trustdb, repo conf already written by mise pre-packages files): initializes
+  # keyring, adds key, lsigns primary key, appends Include, syncs.
   run bash "$REPO_ROOT/tasks/platform/rex-repo-arch" \
     --key "$REPO_ROOT/files/rex.asc" --pacman-conf "$pconf" --repo-conf "$rconf" --trustdb "$trustdb"
   [ "$status" -eq 0 ]
@@ -42,20 +45,16 @@ EOF'
   grep -q -x 'pacman-key --lsign-key 1111222233334444555566667777888899990000' "$CALLS"
   ! grep -q 'SUBKEYFINGERPRINT' "$CALLS" || false
   ! grep -q 'REVOKEDFINGERPRINT' "$CALLS" || false
-  [ -f "$rconf" ]
-  grep -q -x '\[rex\]' "$rconf"
-  grep -q -x 'Server = https://pkgs.superlogical.com/rex/arch/stable/\$arch' "$rconf"
   grep -q -x "Include = $rconf" "$pconf"
   grep -q -x 'pacman -Sy --noconfirm' "$CALLS"
 
-  # Second run (trustdb, repo conf and Include already present): skips --init, preserves repo conf, does not duplicate Include.
+  # Second run (trustdb and Include already present): skips --init and does not duplicate Include.
   : > "$CALLS"
   : > "$trustdb"
   run bash "$REPO_ROOT/tasks/platform/rex-repo-arch" \
     --key "$REPO_ROOT/files/rex.asc" --pacman-conf "$pconf" --repo-conf "$rconf" --trustdb "$trustdb"
   [ "$status" -eq 0 ]
   ! grep -q -x 'pacman-key --init' "$CALLS" || false
-  [[ "$output" != *"wrote $rconf"* ]] || false
   [ "$(grep -c -x "Include = $rconf" "$pconf")" -eq 1 ]
 }
 
