@@ -1,0 +1,12 @@
+# Debian-family Linux layer (Ubuntu, Debian, etc.), selected by bootstrap.sh right after the base
+# Linux layer. System packages come from apt.
+[bootstrap.packages]
+"apt:zsh" = "latest"
+"apt:git" = "latest"
+"apt:curl" = "latest"
+"apt:ca-certificates" = "latest"
+"apt:jq" = "latest"
+"apt:tree" = "latest"
+# A C toolchain: rust (via mise) and some npm packages need a linker; macOS gets it from the CLT.
+"apt:build-essential" = "latest"
+"apt:pinentry-curses" = "latest"

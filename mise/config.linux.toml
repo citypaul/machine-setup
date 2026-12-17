@@ -1,15 +1,7 @@
-# Linux layer (selected automatically by auto_env). System packages come from apt; CLI tools from
-# Homebrew bottles poured by mise into /home/linuxbrew/.linuxbrew (plan D4, declared in mise.toml).
-[bootstrap.packages]
-"apt:zsh" = "latest"
-"apt:git" = "latest"
-"apt:curl" = "latest"
-"apt:ca-certificates" = "latest"
-"apt:jq" = "latest"
-"apt:tree" = "latest"
-# A C toolchain: rust (via mise) and some npm packages need a linker; macOS gets it from the CLT.
-"apt:build-essential" = "latest"
-"apt:pinentry-curses" = "latest"
+# Linux layer (selected automatically by auto_env). Distro-family system packages live in
+# mise/config.linux-debian.toml (apt) and mise/config.linux-arch.toml (pacman), selected by
+# bootstrap.sh; CLI tools come from Homebrew bottles poured by mise into /home/linuxbrew/.linuxbrew
+# (plan D4, declared in mise.toml).
 
 # Login shell: zsh, so ssh and cron get .zshenv/.zprofile (plan.md §4.5). Done by tasks/login-shell
 # (post-dotfiles hook below) rather than [bootstrap.user], whose unprivileged chsh needs a password.

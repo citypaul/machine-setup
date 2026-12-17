@@ -6,6 +6,8 @@
 # summary line last; exit 1 when anything failed. Usage: tasks/check-machine [--checkout <dir>]
 set -uo pipefail
 checkout=$(cd "$(dirname "$0")/.." && pwd)
+# shellcheck source=tasks/lib/platform.sh
+. "$checkout/tasks/lib/platform.sh"
 while [ $# -gt 0 ]; do
   case "$1" in
     --checkout) checkout=$2; shift 2 ;;
@@ -36,10 +38,8 @@ bounded() {
 }
 export PATH="$PATH:$HOME/.local/bin:/opt/homebrew/bin:/home/linuxbrew/.linuxbrew/bin"
 
-# 1. mise, at the pinned version
-mise_bin=${MISE_BIN:-}
-[ -n "$mise_bin" ] && [ -x "$mise_bin" ] || mise_bin=$(command -v mise 2>/dev/null || true)
-[ -n "$mise_bin" ] || { [ -x "$HOME/.local/bin/mise" ] && mise_bin="$HOME/.local/bin/mise"; }
+# 1. mise, at the pinned version (prefer ~/.local/bin/mise over a distro-installed /usr/sbin/mise: D-47)
+mise_bin=$(find_mise || true)
 pin=$(sed -n 's/^MISE_PIN="\(v[^"]*\)"$/\1/p' "$checkout/bootstrap.sh" 2>/dev/null)
 if [ -z "$mise_bin" ]; then
   fail "mise: not installed; run $checkout/bootstrap.sh"

@@ -1,0 +1,18 @@
+# Desktop role on Arch-family Linux, selected automatically next to `desktop-linux`.
+# Every package here comes from Arch's official [core]/[extra] repositories; Omarchy's [omarchy]
+# repository adds 1Password, VS Code, Cursor and Brave in mise/config.desktop-linux-omarchy.toml.
+[bootstrap.packages]
+"pacman:firefox" = "latest"
+"pacman:alacritty" = "latest"
+"pacman:ghostty" = "latest"
+"pacman:docker" = "latest"
+"pacman:docker-buildx" = "latest"
+"pacman:docker-compose" = "latest"
+"pacman:flatpak" = "latest"
+"pacman:obsidian" = "latest"
+# Doist builds Todoist for x86_64 Linux only: Flathub's package repackages Doist's snap, and neither has an arm64 build.
+"flatpak-user:com.todoist.Todoist" = { os = "linux/x64" }
+
+[bootstrap.hooks]
+pre-packages = ["mise run flathub"]
+post-packages = ["mise run fix-brew-certs", "mise run remove-packages", "mise run docker-group"]

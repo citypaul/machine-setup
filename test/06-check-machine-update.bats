@@ -42,6 +42,31 @@ with_mise() { require_mise; export MISE_BIN; MISE_BIN=$(mise_bin); }
   [[ "$output" == *"FAIL"*"mise: 0.0.1 installed"*"pins v"* ]] || false
 }
 
+@test "check-machine prefers ~/.local/bin/mise over another mise earlier on PATH (Omarchy /usr/sbin/mise)" {
+  select_envs "$CO" personal - personal-macbook >/dev/null
+  local pin shadow="$BATS_TEST_TMPDIR/shadow-bin"
+  pin=$(sed -n 's/^MISE_PIN="v\([^"]*\)"$/\1/p' "$REPO_ROOT/bootstrap.sh")
+  mkdir -p "$shadow" "$HOME/.local/bin"
+  printf '#!/bin/sh\necho "2026.12.10 system-mise"\n' > "$shadow/mise"
+  chmod +x "$shadow/mise"
+  cp "$FIXTURES/bin/fd-probe/mise" "$HOME/.local/bin/mise"
+  FAKE_MISE_VERSION="$pin" MISE_BIN= PATH="$shadow:$PATH" run "$CO/tasks/check-machine"
+  [[ "$output" == *"OK    mise: $pin at $HOME/.local/bin/mise"* ]] || false
+  [[ "$output" != *"FAIL  mise:"* ]] || false
+}
+
+@test "update prefers ~/.local/bin/mise over another mise earlier on PATH" {
+  select_envs "$CO" personal - personal-macbook >/dev/null
+  local shadow="$BATS_TEST_TMPDIR/shadow-bin" log="$BATS_TEST_TMPDIR/mise-used"
+  mkdir -p "$shadow" "$HOME/.local/bin"
+  printf '#!/bin/sh\necho "wrong-mise" >&2; exit 1\n' > "$shadow/mise"
+  printf '#!/bin/sh\necho "local-mise $*" >> "%s"\nexit 0\n' "$log" > "$HOME/.local/bin/mise"
+  chmod +x "$shadow/mise" "$HOME/.local/bin/mise"
+  MISE_BIN= PATH="$shadow:$PATH" run "$CO/tasks/update" --dry-run
+  [ "$status" -eq 0 ]
+  grep -q '^local-mise bootstrap packages upgrade --dry-run$' "$log"
+}
+
 @test "check-machine reports a locked 1Password as a warning, never a failure" {
   with_mise
   select_envs "$CO" personal - personal-macbook >/dev/null

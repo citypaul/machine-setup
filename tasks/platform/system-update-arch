@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# Arch-family Linux system update (dispatched by tasks/system-update, ADR 0001 D-40):
+# non-interactive pacman -Syu --noconfirm (never runs interactive omarchy-update).
+set -uo pipefail
+here=$(cd "$(dirname "$0")/../.." && pwd)
+# shellcheck source=tasks/lib/platform.sh
+. "$here/tasks/lib/platform.sh"
+
+dry_run=${1:-0}
+say() { echo "system-update: $*"; }
+fail() { echo "system-update: error: $*" >&2; exit 1; }
+
+if ! command -v pacman >/dev/null 2>&1; then
+  say "no pacman on this system; nothing to update"
+  [ "$dry_run" = 0 ] || say "dry run, nothing changed"
+  exit 0
+fi
+
+if [ "$dry_run" = 1 ]; then
+  say "dry run: would run pacman -Syu --noconfirm"
+  say "dry run, nothing changed"
+  exit 0
+fi
+
+say "refreshing pacman databases and upgrading every installed package"
+as_root pacman -Syu --noconfirm || fail "pacman -Syu failed"
+exit 0

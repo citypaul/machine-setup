@@ -10,7 +10,6 @@ setup() {
   cd "$HOME"
 }
 
-as_root() { if [ "$(id -u)" = 0 ]; then "$@"; else sudo -n "$@"; fi; }
 shims="$HOME/.local/share/mise/shims"
 
 @test "node 26 resolves from the home directory in an interactive zsh" {
@@ -110,21 +109,34 @@ shims="$HOME/.local/share/mise/shims"
   [[ "$output" == *v26.* ]] || false
 }
 
-# Start an ssh server that accepts this user's own key. Linux: openssh-server from apt (root or sudo);
-# macOS: Remote Login via systemsetup (sudo). Best effort; the caller skips when it cannot be done.
+# Start an ssh server that accepts this user's own key. Dispatches per platform; best effort.
+arrange_sshd_debian() {
+  command -v sshd >/dev/null 2>&1 || DEBIAN_FRONTEND=noninteractive as_root apt-get install -y -qq openssh-server >/dev/null 2>&1 || return 1
+  as_root ssh-keygen -A >/dev/null 2>&1 || true
+  as_root mkdir -p /run/sshd
+  pgrep -x sshd >/dev/null 2>&1 || as_root /usr/sbin/sshd 2>/dev/null || as_root systemctl start ssh 2>/dev/null || return 1
+}
+
+arrange_sshd_arch() {
+  command -v sshd >/dev/null 2>&1 || as_root pacman -Sy --noconfirm --needed openssh >/dev/null 2>&1 || return 1
+  as_root ssh-keygen -A >/dev/null 2>&1 || true
+  as_root mkdir -p /run/sshd
+  pgrep -x sshd >/dev/null 2>&1 || as_root /usr/bin/sshd 2>/dev/null || as_root systemctl start sshd 2>/dev/null || return 1
+}
+
+arrange_sshd_macos() {
+  as_root systemsetup -setremotelogin on >/dev/null 2>&1 || return 1
+}
+
 arrange_sshd() {
   mkdir -p "$HOME/.ssh" && chmod 700 "$HOME/.ssh"
   [ -f "$HOME/.ssh/id_ed25519" ] || ssh-keygen -q -t ed25519 -N '' -f "$HOME/.ssh/id_ed25519"
   grep -qsF "$(cat "$HOME/.ssh/id_ed25519.pub")" "$HOME/.ssh/authorized_keys" || cat "$HOME/.ssh/id_ed25519.pub" >> "$HOME/.ssh/authorized_keys"
   chmod 600 "$HOME/.ssh/authorized_keys"
   ssh-keyscan -H localhost >> "$HOME/.ssh/known_hosts" 2>/dev/null || true
-  if is_linux; then
-    command -v sshd >/dev/null 2>&1 || DEBIAN_FRONTEND=noninteractive as_root apt-get install -y -qq openssh-server >/dev/null 2>&1 || return 1
-    as_root ssh-keygen -A >/dev/null 2>&1 || true
-    as_root mkdir -p /run/sshd
-    pgrep -x sshd >/dev/null 2>&1 || as_root /usr/sbin/sshd 2>/dev/null || as_root systemctl start ssh 2>/dev/null || return 1
-  else
-    as_root systemsetup -setremotelogin on >/dev/null 2>&1 || return 1
+  if is_macos; then arrange_sshd_macos || return 1
+  elif is_arch; then arrange_sshd_arch || return 1
+  else arrange_sshd_debian || return 1
   fi
   sleep 1
   ssh-keyscan -H localhost >> "$HOME/.ssh/known_hosts" 2>/dev/null || true
@@ -191,4 +203,12 @@ arrange_sshd() {
   else
     [[ "$output" == *"gh auth login"* ]] || false
   fi
+}
+
+@test "on Omarchy, zsh preserves OMARCHY_PATH from env-bootstrap while keeping mise shims first on PATH" {
+  [ -r /usr/share/omarchy/default/bash/env-bootstrap ] || skip "Omarchy env-bootstrap not present on this machine"
+  run zsh -lc 'printf "%s\n%s\n" "${OMARCHY_PATH:-}" "$PATH"'
+  [ "$status" -eq 0 ]
+  [ -n "${lines[0]}" ]
+  [[ "${lines[1]}" == "$HOME/.local/share/mise/shims:$HOME/.local/bin:"* ]] || false
 }

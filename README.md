@@ -42,7 +42,7 @@ whole. Read it for ideas, or fork it and
 | What | How | Declared in |
 |------|-----|-------------|
 | Command-line tools | Homebrew bottles, on macOS and on Linux | `mise.toml` |
-| Apps | Homebrew casks and the Mac App Store on macOS; the vendors' apt repositories and Flatpak on Linux | `mise/config.macos.toml`, `mise/config.desktop*.toml`, `mise/config.appstore.toml` |
+| Apps | Homebrew casks and the Mac App Store on macOS; the vendors' apt repositories and Flatpak on Debian-family Linux; native pacman packages (plus Omarchy's repository on Omarchy) and x86_64 Flatpak on Arch-family Linux | `mise/config.macos.toml`, `mise/config.desktop*.toml`, `mise/config.appstore.toml` |
 | Runtimes and developer CLIs | mise tools: Node, Rust, Terraform, and CLIs from npm and GitHub releases | `dotfiles/mise/.config/mise/conf.d/machine-setup.toml` |
 | Dotfiles | one folder per group, shaped like your home directory, linked file by file into `$HOME` | `dotfiles/<group>/` |
 | Identity | git config rendered per machine, GPG public keys, YubiKey commit signing, SSH config that uses the 1Password agent | `dotfiles/git/`, `dotfiles/gnupg/`, `dotfiles/ssh/`, `tasks/gpg-setup` |
@@ -72,8 +72,8 @@ whole. Read it for ideas, or fork it and
   manages are migrated in one journaled step that rolls back exactly if any
   part fails. See [Taking over a machine](docs/taking-over-a-machine.md).
 - **It is proved on clean machines.** Every pull request runs the whole test
-  suite, including a real install, on a clean Ubuntu container and on a macOS
-  runner. See [How it is tested](#how-it-is-tested).
+  suite, including a real install, on clean Ubuntu and Arch Linux containers
+  and on a macOS runner. See [How it is tested](#how-it-is-tested).
 
 ## Set up a machine
 
@@ -113,7 +113,7 @@ from any directory.
 
 | Command | What it does | Flags |
 |---------|--------------|-------|
-| `machine-setup update` | Upgrades this computer on purpose: the system's own packages (apt and snaps; Homebrew and Apple's updates, never a restart), then the declared packages and tools. Nothing else ever upgrades. | `--dry-run` shows the plan and changes nothing. `--yes` applies it without asking. With neither, it shows the plan and asks. |
+| `machine-setup update` | Upgrades this computer on purpose: the system's own packages (apt and snaps on Debian/Ubuntu, pacman on Arch/Omarchy; Homebrew and Apple's updates on macOS, never a restart), then the declared packages and tools. Nothing else ever upgrades. | `--dry-run` shows the plan and changes nothing. `--yes` applies it without asking. With neither, it shows the plan and asks. |
 | `machine-setup self-update` | Updates machine-setup itself: fast-forwards its checkout to the newest commit of its branch and lists what arrived. It changes nothing else on the computer. | `--dry-run` lists what would arrive. |
 | `machine-setup converge` | Applies the repository to this machine: installs what is declared and missing, repairs what drifted, removes what the removal lists name. Upgrades nothing. | `--dry-run` previews. Other flags are passed to `bootstrap.sh`. |
 | `machine-setup check` | Checks this machine against the repository and reports each result as `OK`, `WARN` or `FAIL`. | none |
@@ -151,9 +151,10 @@ for the same key the later file wins:
 ```text
 mise.toml                              every machine
 └─ mise/config.<os>.toml               macOS or Linux, chosen automatically
-   └─ mise/config.<profile>.toml       --profile personal | work
-      └─ mise/config.<role>.toml       each --role, with an OS-specific part where needed
-         └─ mise/config.machine-<id>.toml   --machine <id>
+   └─ mise/config.<os>-<family>.toml   Linux distro family (`debian` or `arch`)
+      └─ mise/config.<profile>.toml    --profile personal | work
+         └─ mise/config.<role>.toml    each --role, with OS/family/distro overlays where needed
+            └─ mise/config.machine-<id>.toml   --machine <id>
 ```
 
 Adding a tool to every machine is one line in `mise.toml`:
@@ -209,7 +210,7 @@ test/run.sh
 They check, among other things, that every package you declared exists in the
 Homebrew API. Some of them state Paul's own choices, such as which dotfile
 groups each machine gets; change those to state yours. Push to your fork and the CI workflow runs a real
-install on a clean Ubuntu container and a macOS runner.
+install on clean Ubuntu and Arch Linux containers and a macOS runner.
 
 ## How it is tested
 
@@ -225,7 +226,8 @@ The suite is [bats](https://github.com/bats-core/bats-core) files under
   set, and belong on a VM or a CI runner.
 
 GitHub Actions runs both kinds on every push and pull request: in an
-`ubuntu:24.04` container, as root, from nothing, and on a `macos-15` runner.
+`ubuntu:24.04` container and an `archlinux:base` container, as root, from
+nothing, and on a `macos-15` runner.
 
 Beyond CI, the one-line install has been run on machines restored to a clean
 snapshot. On 2026-11-22 it passed on Ubuntu 26.04 (arm64) and on macOS 27
@@ -241,14 +243,16 @@ E-29. Paul's own MacBook Pro has run from `main` since 2026-11-21.
 |----------|-------|
 | macOS on Apple Silicon | supported; in daily use |
 | Ubuntu, arm64 and x86_64 | supported; tested as described above |
-| Other Debian-family distributions | accepted by `bootstrap.sh` but untested; `--os-family debian` forces the choice for a derivative it does not recognise |
+| Omarchy / Arch Linux, arm64 and x86_64 | supported; tested on `archlinux:base` in CI and on Omarchy VMs |
+| Other Debian- and Arch-family distributions | accepted by `bootstrap.sh` when `/etc/os-release` names them; `--os-family debian` or `--os-family arch` forces the choice for a derivative it does not recognise |
 | macOS on Intel | untested; the `desktop` role is known to stop at the Dock, which pins an app that ships for Apple Silicon only |
 | Other Linux families, Windows | not supported; `bootstrap.sh` exits with code `2` and changes nothing |
 
 The limits that matter most before you rely on it:
 
-- The `desktop` role on Linux covers fewer apps than on macOS, and the
-  1Password desktop app exists for x86_64 only.
+- The `desktop` role on Linux covers fewer apps than on macOS; on Ubuntu/Debian
+  the 1Password desktop app exists for x86_64 only (Omarchy ships it for both
+  x86_64 and arm64 in `[omarchy]`), and Todoist's Linux desktop app is x86_64 only.
 - macOS settings that need admin rights or extra permissions are not managed.
 - When it takes over a machine you already use, the dotfile migration rolls
   back on failure but the install after it does not. Back up first.

@@ -29,6 +29,21 @@ jobs:
       - run: apt-get update && apt-get install -y --no-install-recommends bats jq
       - uses: actions/checkout@v7
       - run: MACHINE_SETUP_ALLOW_MUTATION=1 test/run.sh
+  arch:
+    name: archlinux container (clean, root)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    container: archlinux:base
+    steps:
+      # Only the test harness is pre-installed (keyring refresh + full sync avoids Arch partial-upgrade
+      # and stale-PGP failures in container snapshots); git stays absent so bootstrap.sh brings its prereqs.
+      - run: |
+          pacman-key --init
+          pacman-key --populate archlinux
+          pacman -Sy --noconfirm archlinux-keyring
+          pacman -Syu --noconfirm --needed bats jq perl
+      - uses: actions/checkout@v7
+      - run: MACHINE_SETUP_ALLOW_MUTATION=1 test/run.sh
   macos:
     name: macos-15 runner (Homebrew present)
     runs-on: macos-15

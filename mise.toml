@@ -1,5 +1,5 @@
 # Base layer, loaded on every machine. Load order, later wins per key (plan.md §4.9):
-#   mise.toml < mise/config.<os>.toml < mise/config.<profile>.toml < mise/config.<role>.toml … < mise/config.machine-<id>.toml
+#   mise.toml < mise/config.<os>.toml < mise/config.<os>-<family>.toml < mise/config.<profile>.toml < mise/config.<role>.toml … < mise/config.machine-<id>.toml
 # Group lists replace rather than union, so every role and machine file states its complete list.
 # The per-machine selection lives in .miserc.local.toml and mise.local.toml, written by bootstrap.sh.
 
@@ -208,7 +208,8 @@ run = '''tasks/remove-packages \
   --cask "{{ vars.remove_cask_base | default(value='') }} {{ vars.remove_cask_profile | default(value='') }} {{ vars.remove_cask_machine | default(value='') }}" \
   --zap "{{ vars.remove_cask_zap_base | default(value='') }} {{ vars.remove_cask_zap_profile | default(value='') }} {{ vars.remove_cask_zap_machine | default(value='') }}" \
   --mas "{{ vars.remove_mas_base | default(value='') }} {{ vars.remove_mas_profile | default(value='') }} {{ vars.remove_mas_machine | default(value='') }}" \
-  --apt "{{ vars.remove_apt_base | default(value='') }} {{ vars.remove_apt_profile | default(value='') }} {{ vars.remove_apt_machine | default(value='') }}"'''
+  --apt "{{ vars.remove_apt_base | default(value='') }} {{ vars.remove_apt_profile | default(value='') }} {{ vars.remove_apt_machine | default(value='') }}" \
+  --pacman "{{ vars.remove_pacman_base | default(value='') }} {{ vars.remove_pacman_profile | default(value='') }} {{ vars.remove_pacman_machine | default(value='') }}"'''
 
 [tasks.merge-claude-settings]
 description = "Merge dotfiles/claude/settings.json into ~/.claude/settings.json, keeping other hooks (plan §4.7)"
@@ -247,7 +248,7 @@ description = "Check this machine against the repo: selection, drift, login shel
 run = "tasks/check-machine"
 
 [tasks.system-update]
-description = "Update the system's own packages: apt and snaps on Linux, Homebrew and Apple's updates on macOS (never a restart)"
+description = "Update the system's own packages: apt and snaps on Debian-family Linux, pacman on Arch-family Linux, Homebrew and Apple's updates on macOS (never a restart)"
 run = "tasks/system-update"
 
 [tasks.update]

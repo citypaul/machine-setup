@@ -22,7 +22,8 @@ run unless `MACHINE_SETUP_ALLOW_MUTATION=1` is set.
 | `05-inventory` | every declared package names a manager this setup uses and exists in the Homebrew API; App Store ids live only in the opt-in role; the skills pin is an exact tag |
 | `08-claude-profiles` | `claude-profile` and `claude-personal` give Claude Code the right config directory for one command, and change nothing otherwise |
 | `09-fix-brew-certs` | the CA bundle for brewed TLS clients replaces one the user may not write, and a current one is left alone |
-| `09-system-update` | the system update: apt and snaps on Linux, Homebrew and Apple's updates on macOS, a restart-needing update only announced, failures and `--dry-run` |
+| `09-remove-packages` | `tasks/remove-packages` with `--pacman` and `--apt`: removes only listed installed packages, respects `--dry-run`, leaves undeclared packages alone |
+| `09-system-update` | the system update: apt and snaps on Debian-family Linux, pacman on Arch-family Linux, Homebrew and Apple's updates on macOS, a restart-needing update only announced, failures and `--dry-run` |
 | `10-bootstrap` | a real bootstrap: mise, packages, casks, pre-existing Homebrew apps left alone |
 | `11-machine-setup-command` | `machine-setup` from another directory: `update`, `check` and `converge` run in the checkout with their flags and exit status; `self-update` fast-forwards the checkout, lists what arrived, and stops when it cannot; `--version`, help, and exit 2 for an unknown command or flag |
 | `20-runtime-env` | node resolves in interactive, login and empty-environment shells |
@@ -33,7 +34,9 @@ run unless `MACHINE_SETUP_ALLOW_MUTATION=1` is set.
 | `70-identity` | git identity with the configurable email, private GPG files with this OS's pinentry and the public keys imported, the YubiKey-aware signing task, ssh config with the 1Password agent |
 | `80-macos-extras` | Finder and keyboard preferences applied and current; with the desktop role the Dock order, the iTerm2 profile, the Alacritty theme, Rex's config, Talat |
 | `95-check-machine-update` | check-machine passes on a converged machine; update --dry-run leaves it converged |
-| `90-linux-desktop` | with the desktop role on Linux: 1Password, VS Code, Cursor and Brave from their vendors' repositories, Firefox, Alacritty, Ghostty, Docker with the user in its group, Obsidian and (on x86_64) Todoist as Flatpaks, no drift |
+| `90-linux-desktop` | shared Linux desktop invariants: Ghostty config and font sizes, Alacritty font size, Docker with the user in its group, Flathub user remote and (on x86_64) Todoist Flatpak, Herdr app, no drift |
+| `91-linux-desktop-debian` | Debian-family Linux desktop packages: 1Password, VS Code, Cursor and Brave from vendors' apt repos, Firefox, Alacritty, Ghostty (`ghostty-linux`), Flatpak Obsidian |
+| `91-linux-desktop-arch` | Arch-family Linux desktop packages: Firefox, Alacritty, Ghostty and Obsidian from Arch `[extra]`; on Omarchy, 1Password, VS Code, Cursor and Brave from `[omarchy]` |
 
 ```bash
 test/run.sh                                    # safe files run, mutating files skip
@@ -43,9 +46,9 @@ MACHINE_SETUP_ALLOW_MUTATION=1 test/run.sh     # everything; VM or CI runner onl
 
 `test/run.sh` uses `bats` from `PATH` or fetches bats-core into `.cache/`.
 The safe files need a mise binary: set `MISE_BIN=/path/to/mise` on a machine
-where bootstrap has not installed one. GitHub Actions runs the whole suite in
-an `ubuntu:24.04` container (as root, from nothing) and on a `macos-15`
-runner (Homebrew already present) on every push and pull request.
+where bootstrap has not installed one. GitHub Actions runs the whole suite in an `ubuntu:24.04` container and an
+`archlinux:base` container (as root, from nothing) and on a `macos-15` runner
+(Homebrew already present) on every push and pull request.
 
 ## Trying it on a VM
 

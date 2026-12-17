@@ -3,8 +3,18 @@
 # Non-mutating: everything runs with --select-only against a private copy of the checkout.
 load helpers
 
-# The desktop role has an overlay per OS (mise/config.desktop-macos.toml: Dock, iTerm2 profile; mise/config.desktop-linux.toml: the GUI set).
-desktop_envs() { if is_macos; then echo "desktop,desktop-macos"; else echo "desktop,desktop-linux"; fi; }
+# Platform-specific env expansions that bootstrap.sh writes for the current host.
+base_prefix() { if is_macos; then echo ""; else echo "linux-$(linux_family),"; fi; }
+personal_envs() { if is_macos; then echo "personal"; else echo "personal,personal-linux-$(linux_family)"; fi; }
+desktop_envs() {
+  if is_macos; then echo "desktop,desktop-macos"
+  elif is_omarchy; then echo "desktop,desktop-linux,desktop-linux-arch,desktop-linux-omarchy"
+  else echo "desktop,desktop-linux,desktop-linux-$(linux_family)"; fi
+}
+conquer_envs() {
+  if is_macos; then echo "conquer,conquer-macos"
+  else echo "conquer,conquer-linux,conquer-linux-$(linux_family)"; fi
+}
 
 setup() {
   fresh_home
@@ -57,9 +67,9 @@ setup() {
 @test "--select-only records profile, roles, machine, dotfiles.root and the env list without running mise" {
   run "$REPO_ROOT/bootstrap.sh" --dir "$CO" --profile personal --role desktop --role conquer --machine personal-macbook --select-only --yes
   [ "$status" -eq 0 ]
-  local os; if is_macos; then os=macos; else os=linux; fi
-  [[ "$output" == *"envs=personal,$(desktop_envs),conquer,conquer-$os,machine-personal-macbook"* ]] || false
-  [ "$(env_list_of "$CO")" = "personal,$(desktop_envs),conquer,conquer-$os,machine-personal-macbook" ]
+  local want; want="$(base_prefix)$(personal_envs),$(desktop_envs),$(conquer_envs),machine-personal-macbook"
+  [[ "$output" == *"envs=$want"* ]] || false
+  [ "$(env_list_of "$CO")" = "$want" ]
   grep -q '^profile = "personal"$' "$CO/mise.local.toml"
   grep -q '^roles = "desktop conquer"$' "$CO/mise.local.toml"
   grep -q '^machine = "personal-macbook"$' "$CO/mise.local.toml"
@@ -67,10 +77,9 @@ setup() {
 }
 
 @test "roles may also be given as one comma-separated list" {
-  local os; if is_macos; then os=macos; else os=linux; fi
   run "$REPO_ROOT/bootstrap.sh" --dir "$CO" --profile personal --role desktop,conquer --machine personal-macbook --select-only --yes
   [ "$status" -eq 0 ]
-  [ "$(env_list_of "$CO")" = "personal,$(desktop_envs),conquer,conquer-$os,machine-personal-macbook" ]
+  [ "$(env_list_of "$CO")" = "$(base_prefix)$(personal_envs),$(desktop_envs),$(conquer_envs),machine-personal-macbook" ]
 }
 
 @test "the detected OS, family and architecture are printed" {
@@ -79,7 +88,7 @@ setup() {
   if is_macos; then
     [[ "$output" == *"os=macos"* ]] || false
   else
-    [[ "$output" == *"os=linux"*"family=debian"* ]] || false
+    [[ "$output" == *"os=linux"*"family=$(linux_family)"* ]] || false
   fi
   [[ "$output" == *"arch="* ]] || false
 }
@@ -88,14 +97,14 @@ setup() {
   "$REPO_ROOT/bootstrap.sh" --dir "$CO" --profile personal --role desktop --machine personal-macbook --select-only --yes >/dev/null
   run "$REPO_ROOT/bootstrap.sh" --dir "$CO" --select-only --yes
   [ "$status" -eq 0 ]
-  [[ "$output" == *"envs=personal,$(desktop_envs),machine-personal-macbook"* ]] || false
+  [[ "$output" == *"envs=$(base_prefix)$(personal_envs),$(desktop_envs),machine-personal-macbook"* ]] || false
 }
 
 @test "changing only --profile keeps the saved roles and machine" {
   "$REPO_ROOT/bootstrap.sh" --dir "$CO" --profile personal --role desktop --machine personal-macbook --select-only --yes >/dev/null
   run "$REPO_ROOT/bootstrap.sh" --dir "$CO" --profile work --select-only --yes
   [ "$status" -eq 0 ]
-  [ "$(env_list_of "$CO")" = "work,$(desktop_envs),machine-personal-macbook" ]
+  [ "$(env_list_of "$CO")" = "$(base_prefix)work,$(desktop_envs),machine-personal-macbook" ]
 }
 
 # A daemon started during a run (the 1Password CLI starts one when its cask generates completions)
@@ -347,10 +356,148 @@ STUB
 }
 
 @test "a role's per-OS overlay file is selected right after the role when the checkout has one" {
-  local os; if is_macos; then os=macos; else os=linux; fi
   run "$REPO_ROOT/bootstrap.sh" --dir "$CO" --profile personal --role conquer --machine personal-macbook --select-only --yes
   [ "$status" -eq 0 ]
-  [ "$(env_list_of "$CO")" = "personal,conquer,conquer-$os,machine-personal-macbook" ]
+  [ "$(env_list_of "$CO")" = "$(base_prefix)$(personal_envs),$(conquer_envs),machine-personal-macbook" ]
+}
+
+# Simulate a Linux host with a custom /etc/os-release on any OS (macOS, Ubuntu or Arch).
+with_fake_linux() {
+  FAKE_BIN="$BATS_TEST_TMPDIR/fake-linux"; mkdir -p "$FAKE_BIN"
+  printf '#!/bin/sh\ncase "${1:-}" in -m) echo aarch64 ;; *) echo Linux ;; esac\n' > "$FAKE_BIN/uname"
+  chmod +x "$FAKE_BIN/uname"
+  OS_REL="$BATS_TEST_TMPDIR/os-release"
+  printf '%s\n' "$1" > "$OS_REL"
+}
+
+@test "Arch Linux is detected from /etc/os-release and selects the arch family overlays without omarchy" {
+  with_fake_linux 'ID=arch'
+  PATH="$FAKE_BIN:$PATH" MACHINE_SETUP_OS_RELEASE="$OS_REL" \
+    run "$REPO_ROOT/bootstrap.sh" --dir "$CO" --profile personal --role desktop,conquer --machine vm --select-only --yes
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"os=linux family=arch arch=arm64"* ]] || false
+  [[ "$output" != *"distro=omarchy"* ]] || false
+  [ "$(env_list_of "$CO")" = "linux-arch,personal,personal-linux-arch,desktop,desktop-linux,desktop-linux-arch,conquer,conquer-linux,conquer-linux-arch,machine-vm,machine-vm-linux" ]
+}
+
+@test "Omarchy is detected as arch family with omarchy distro and selects desktop-linux-omarchy" {
+  with_fake_linux $'ID=omarchy\nID_LIKE=arch'
+  PATH="$FAKE_BIN:$PATH" MACHINE_SETUP_OS_RELEASE="$OS_REL" \
+    run "$REPO_ROOT/bootstrap.sh" --dir "$CO" --profile personal --role desktop,conquer --machine vm --select-only --yes
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"os=linux family=arch distro=omarchy arch=arm64"* ]] || false
+  [ "$(env_list_of "$CO")" = "linux-arch,personal,personal-linux-arch,desktop,desktop-linux,desktop-linux-arch,desktop-linux-omarchy,conquer,conquer-linux,conquer-linux-arch,machine-vm,machine-vm-linux" ]
+}
+
+@test "--os-family arch selects the arch overlays on an unrecognised derivative" {
+  with_fake_linux 'ID=customlinux'
+  PATH="$FAKE_BIN:$PATH" MACHINE_SETUP_OS_RELEASE="$OS_REL" \
+    run "$REPO_ROOT/bootstrap.sh" --dir "$CO" --os-family arch --profile work --role conquer --machine ci --select-only --yes
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"os=linux family=arch"* ]] || false
+  [ "$(env_list_of "$CO")" = "linux-arch,work,conquer,conquer-linux,conquer-linux-arch,machine-ci" ]
+}
+
+@test "on Arch-family Linux, missing prerequisites are installed with pacman and failures do not blame sudo" {
+  without_prerequisites
+  printf '#!/bin/sh\necho "pacman $*" >> "$CALL_LOG"\nexit "${FAKE_PACMAN_EXIT:-0}"\n' > "$BARE/pacman"
+  chmod +x "$BARE/pacman"
+  FAKE_PACMAN_EXIT=1 run env PATH="$BARE" "$BARE/sh" "$REPO_ROOT/bootstrap.sh" --dir "$CO" --os-family arch --profile personal --machine vm --yes
+  [ "$status" -eq 1 ]
+  grep -q '^pacman -Sy --noconfirm --needed git curl ca-certificates$' "$CALL_LOG"
+  [[ "$output" == *"pacman could not install"* ]] || false
+  [[ "$output" != *"sudo needs a password"* ]] || false
+}
+
+@test "on Omarchy, pre-existing non-git ~/.config/nvim and colliding dotfiles (regular files and foreign symlinks) are backed up before mise bootstrap" {
+  with_fake_linux $'ID=omarchy\nID_LIKE=arch'
+  printf '#!/bin/sh\nexit 0\n' > "$FAKE_BIN/pacman"
+  chmod +x "$FAKE_BIN/pacman"
+  mkdir -p "$HOME/.local/bin" "$HOME/.config/nvim" "$HOME/.config/herdr" "$HOME/.config/ghostty" "$HOME/.gnupg" "$BATS_TEST_TMPDIR/omarchy-shipped"
+  printf 'return {}\n' > "$HOME/.config/nvim/init.lua"
+  printf 'omarchy herdr\n' > "$HOME/.config/herdr/config.toml"
+  printf 'omarchy ghostty\n' > "$BATS_TEST_TMPDIR/omarchy-shipped/ghostty-config"
+  ln -s "$BATS_TEST_TMPDIR/omarchy-shipped/ghostty-config" "$HOME/.config/ghostty/config"
+  printf 'existing gpg conf\n' > "$HOME/.gnupg/gpg.conf"
+  printf 'keep me\n' > "$HOME/.config/unrelated.conf"
+
+  export FAKE_MISE_VERSION; FAKE_MISE_VERSION=$(sed -n 's/^MISE_PIN="v\([^"]*\)"$/\1/p' "$REPO_ROOT/bootstrap.sh")
+  export FAKE_DOT_JSON="$BATS_TEST_TMPDIR/dot-status.json"
+  cat > "$FAKE_DOT_JSON" <<JSON
+{"files":[
+  {"target":"~","source":"$CO/dotfiles/herdr","mode":"symlink-each"},
+  {"target":"~","source":"$CO/dotfiles/ghostty","mode":"symlink-each"},
+  {"target":"~","source":"$CO/dotfiles/gnupg","mode":"symlink-each"},
+  {"target":"~/.gnupg/gpg.conf","source":"$CO/dotfiles/gnupg/.gnupg/gpg.conf","mode":"copy"}
+]}
+JSON
+  cat > "$HOME/.local/bin/mise" <<'STUB'
+#!/bin/sh
+case "$1" in
+  --version) echo "$FAKE_MISE_VERSION fake" ;;
+  dot) cat "$FAKE_DOT_JSON" ;;
+  bootstrap) echo "mise bootstrap $*" >> "$CALL_LOG" ;;
+esac
+exit 0
+STUB
+  chmod +x "$HOME/.local/bin/mise"
+
+  # Dry run reports every collision (non-git repo, regular file, foreign symlink) and moves nothing.
+  PATH="$FAKE_BIN:$PATH" MACHINE_SETUP_OS_RELEASE="$OS_REL" \
+    run "$REPO_ROOT/bootstrap.sh" --dir "$CO" --profile personal --role desktop --machine vm --dry-run --yes
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"omarchy: dry run: would back up non-git directory $HOME/.config/nvim"* ]] || false
+  [[ "$output" == *"omarchy: dry run: would back up pre-existing path $HOME/.config/herdr/config.toml"* ]] || false
+  [[ "$output" == *"omarchy: dry run: would back up pre-existing path $HOME/.config/ghostty/config"* ]] || false
+  [ -f "$HOME/.config/nvim/init.lua" ]
+  [ -f "$HOME/.config/herdr/config.toml" ]
+  [ -L "$HOME/.config/ghostty/config" ]
+  [ ! -d "$HOME/.local/state/machine-setup/omarchy-backup" ]
+
+  # Real run backs up the colliding repo, regular file and foreign symlink, leaving copy targets and unrelated files alone.
+  PATH="$FAKE_BIN:$PATH" MACHINE_SETUP_OS_RELEASE="$OS_REL" \
+    run "$REPO_ROOT/bootstrap.sh" --dir "$CO" --profile personal --role desktop --machine vm --yes
+  [ "$status" -eq 0 ]
+  [ ! -e "$HOME/.config/nvim" ]
+  [ ! -e "$HOME/.config/herdr/config.toml" ]
+  [ ! -L "$HOME/.config/ghostty/config" ]
+  [ -f "$HOME/.gnupg/gpg.conf" ]
+  [ -f "$HOME/.config/unrelated.conf" ]
+  local bak; bak=$(ls -d "$HOME/.local/state/machine-setup/omarchy-backup/"* | head -1)
+  [ -f "$bak/.config/nvim/init.lua" ]
+  grep -q 'omarchy herdr' "$bak/.config/herdr/config.toml"
+  [ -L "$bak/.config/ghostty/config" ]
+  [ ! -e "$bak/.gnupg/gpg.conf" ]
+
+  # Converged state (git repo + symlinks into this checkout) is untouched on the next run.
+  rm -rf "$HOME/.local/state/machine-setup/omarchy-backup"
+  mkdir -p "$HOME/.config/nvim/.git" && printf 'nvchad\n' > "$HOME/.config/nvim/init.lua"
+  ln -s "$CO/dotfiles/herdr/.config/herdr/config.toml" "$HOME/.config/herdr/config.toml"
+  ln -s "$CO/dotfiles/ghostty/.config/ghostty/config" "$HOME/.config/ghostty/config"
+  PATH="$FAKE_BIN:$PATH" MACHINE_SETUP_OS_RELEASE="$OS_REL" \
+    run "$REPO_ROOT/bootstrap.sh" --dir "$CO" --yes
+  [ "$status" -eq 0 ]
+  [ -d "$HOME/.config/nvim/.git" ]
+  [ -L "$HOME/.config/herdr/config.toml" ]
+  [ -L "$HOME/.config/ghostty/config" ]
+  [ ! -d "$HOME/.local/state/machine-setup/omarchy-backup" ]
+}
+
+@test "on non-Omarchy Linux, pre-existing files and non-git ~/.config/nvim are not moved by the Omarchy backup" {
+  with_fake_linux 'ID=arch'
+  printf '#!/bin/sh\nexit 0\n' > "$FAKE_BIN/pacman"
+  chmod +x "$FAKE_BIN/pacman"
+  mkdir -p "$HOME/.local/bin" "$HOME/.config/nvim" "$HOME/.config/herdr"
+  printf 'custom\n' > "$HOME/.config/nvim/init.lua"
+  printf 'custom\n' > "$HOME/.config/herdr/config.toml"
+  cp "$FIXTURES/bin/mise-log/mise" "$HOME/.local/bin/mise"
+  export FAKE_MISE_VERSION; FAKE_MISE_VERSION=$(sed -n 's/^MISE_PIN="v\([^"]*\)"$/\1/p' "$REPO_ROOT/bootstrap.sh")
+  PATH="$FAKE_BIN:$PATH" MACHINE_SETUP_OS_RELEASE="$OS_REL" \
+    run "$REPO_ROOT/bootstrap.sh" --dir "$CO" --profile personal --machine vm --yes
+  [ "$status" -eq 0 ]
+  [ -f "$HOME/.config/nvim/init.lua" ]
+  [ -f "$HOME/.config/herdr/config.toml" ]
+  [ ! -d "$HOME/.local/state/machine-setup/omarchy-backup" ]
 }
 
 @test "--git-email is saved with the selection, kept by later runs, and dropped by an empty value" {

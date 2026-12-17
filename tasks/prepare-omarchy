@@ -1,0 +1,134 @@
+#!/usr/bin/env bash
+# Prepare an Omarchy home directory for `mise bootstrap`: Omarchy pre-populates regular files and
+# symlinks in ~ (such as ~/.config/herdr/config.toml and ~/.config/ghostty/config) and a non-git
+# LazyVim directory at ~/.config/nvim. Both would stop a fresh `mise bootstrap` with a collision
+# (mise refuses to replace an existing file/foreign symlink with a link, and git refuses to clone
+# NvChad into a non-empty non-git directory).
+#
+# Moves colliding pre-existing paths into a timestamped backup under
+# ~/.local/state/machine-setup/omarchy-backup/ before `mise bootstrap` runs. Later converges find
+# symlinks into this checkout and git repos in place and touch nothing; copy/template targets
+# (such as ~/.gnupg/gpg.conf, ~/.gitconfig, ~/.ssh/config) are never touched.
+#
+# Usage: tasks/prepare-omarchy --checkout <dir> --envs <csv> [--mise <bin>] [--dry-run]
+set -euo pipefail
+
+here=$(cd "$(dirname "$0")/.." && pwd)
+# shellcheck source=tasks/lib/platform.sh
+. "$here/tasks/lib/platform.sh"
+
+checkout='' envs='' mise_bin='' dry_run=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --checkout) checkout=$2; shift 2 ;;
+    --envs) envs=$2; shift 2 ;;
+    --mise) mise_bin=$2; shift 2 ;;
+    --dry-run|-n) dry_run=1; shift ;;
+    -h|--help) echo "usage: prepare-omarchy --checkout <dir> --envs <csv> [--mise <bin>] [--dry-run]"; exit 0 ;;
+    *) echo "prepare-omarchy: unknown argument: $1" >&2; exit 2 ;;
+  esac
+done
+
+[ -n "$checkout" ] || { echo "prepare-omarchy: --checkout is required" >&2; exit 2; }
+[ -n "$mise_bin" ] || mise_bin=$(find_mise || true)
+
+log() { printf 'machine-setup: %s\n' "$*"; }
+# Close inherited fds above 2 before invoking mise (ADR 0001 F-41).
+# shellcheck disable=SC2016
+STDIO_ONLY='use POSIX (); POSIX::close($_) for 3 .. 1023; exec { $ARGV[0] } @ARGV or die "stdio_only: cannot run $ARGV[0]: $!\n"'
+stdio_only() { perl -e "$STDIO_ONLY" "$@"; }
+
+backup_dir="${XDG_STATE_HOME:-$HOME/.local/state}/machine-setup/omarchy-backup/$(date -u '+%Y%m%dT%H%M%SZ')"
+
+backup_non_git_repos() {
+  local repo_rels rel p
+  repo_rels=$(
+    printf '\n%s\n' "$envs" | tr ',' '\n' | while IFS= read -r e; do
+      local f
+      if [ -z "$e" ]; then f="$checkout/mise.toml"; else f="$checkout/mise/config.$e.toml"; fi
+      [ -f "$f" ] || continue
+      awk '/^\[bootstrap\.repos\]/{r=1; next} /^\[/{r=0} r && /^"~\/[^"]*"[[:space:]]*=/{sub(/^"~\//,""); sub(/".*/,""); print}' "$f"
+    done | sort -u
+  )
+  while IFS= read -r rel; do
+    [ -n "$rel" ] || continue
+    p="$HOME/$rel"
+    if [ -d "$p" ] && [ ! -L "$p" ] && [ ! -d "$p/.git" ] && [ -n "$(ls -A "$p" 2>/dev/null || true)" ]; then
+      if [ "$dry_run" = 1 ]; then
+        log "omarchy: dry run: would back up non-git directory $p to $backup_dir/$rel"
+      else
+        mkdir -p "$(dirname "$backup_dir/$rel")"
+        mv "$p" "$backup_dir/$rel"
+        log "omarchy: backed up pre-existing non-git $p to $backup_dir/$rel"
+      fi
+    fi
+  done <<<"$repo_rels"
+}
+
+backup_colliding_dotfiles() {
+  [ -n "$mise_bin" ] && [ -x "$mise_bin" ] || return 0
+  local dot_json colliding rel p
+  dot_json=$(cd "$checkout" && stdio_only "$mise_bin" dot status --json 2>/dev/null || true)
+  [ -n "$dot_json" ] || return 0
+  # shellcheck disable=SC2016  # perl's own variables
+  colliding=$(printf '%s' "$dot_json" | perl -MCwd -MJSON::PP -MFile::Find -e '
+    my $home = $ENV{HOME};
+    my $raw = do { local $/; <STDIN> };
+    my $data = eval { decode_json($raw) };
+    exit 0 unless ref($data) eq "HASH" && ref($data->{files}) eq "ARRAY";
+    my (%skip, @roots);
+    for my $f (@{$data->{files}}) {
+      next unless ref($f) eq "HASH";
+      my $m = $f->{mode} // "";
+      if ($m eq "copy" || $m eq "template") {
+        my $t = $f->{target} // "";
+        $t =~ s/^~\//$home\//;
+        $skip{$t} = 1;
+      } elsif ($m eq "symlink-each") {
+        my $s = $f->{source} // "";
+        $s =~ s/^~\//$home\//;
+        $s =~ s/\/+$//;
+        push @roots, $s if -d $s;
+      }
+    }
+    my %seen;
+    for my $root (@roots) {
+      File::Find::find({
+        wanted => sub {
+          return unless -f $_ && !-l $_;
+          return if /\.tera$/;
+          my $rel = substr($File::Find::name, length($root) + 1);
+          my $t = "$home/$rel";
+          return if $skip{$t} || $seen{$t}++;
+          my $is_collision = 0;
+          if (-l $t) {
+            my $dest = readlink($t) // "";
+            my $real_t = Cwd::abs_path($t) // "";
+            my $real_s = Cwd::abs_path($File::Find::name) // "";
+            $is_collision = 1 if $dest ne $File::Find::name && ($real_t eq "" || $real_t ne $real_s);
+          } elsif (-e $t) {
+            $is_collision = 1;
+          }
+          print "$rel\n" if $is_collision;
+        },
+        no_chdir => 1,
+      }, $root);
+    }
+  ' 2>/dev/null || true)
+  [ -n "$colliding" ] || return 0
+  while IFS= read -r rel; do
+    [ -n "$rel" ] || continue
+    p="$HOME/$rel"
+    if [ "$dry_run" = 1 ]; then
+      log "omarchy: dry run: would back up pre-existing path $p to $backup_dir/$rel"
+    else
+      mkdir -p "$(dirname "$backup_dir/$rel")"
+      mv "$p" "$backup_dir/$rel"
+      log "omarchy: backed up pre-existing $p to $backup_dir/$rel"
+    fi
+  done <<<"$colliding"
+}
+
+backup_non_git_repos
+backup_colliding_dotfiles
+exit 0

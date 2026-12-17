@@ -5,16 +5,15 @@ load helpers
 
 setup() { require_mutation; }
 
-as_root() { if [ "$(id -u)" = 0 ]; then "$@"; else sudo -n "$@"; fi; }
 @test "arrange pre-existing state: an undeclared package and, where Homebrew exists, a Homebrew-owned declared cask" {
   if is_macos; then
     command -v brew >/dev/null 2>&1 || skip "no Homebrew on this Mac yet (clean machine): bootstrap installs it"
-    brew list hello >/dev/null 2>&1 || brew install hello
+    pkg_install hello
     [ -d /Applications/Ghostty.app ] || brew install --cask ghostty
     stat -f %m /Applications/Ghostty.app > "$BATS_RUN_TMPDIR/ghostty.mtime"
   else
-    as_root apt-get install -y sl >/dev/null
-    dpkg -s sl >/dev/null
+    pkg_install sl
+    pkg_installed sl
   fi
   # Markers live in the run-wide tmpdir so later test files (40-removal) can read them too.
   : > "$BATS_RUN_TMPDIR/arranged"
@@ -23,7 +22,7 @@ as_root() { if [ "$(id -u)" = 0 ]; then "$@"; else sudo -n "$@"; fi; }
 @test "bootstrap sets up a fresh machine: mise installed, groups linked, packages present, state converged" {
   run "$REPO_ROOT/bootstrap.sh" --dir "$REPO_ROOT" --profile personal --machine "${MACHINE_SETUP_TEST_MACHINE:-vm}" --yes
   [ "$status" -eq 0 ]
-  [[ "$output" == *"envs=personal,"*"machine-${MACHINE_SETUP_TEST_MACHINE:-vm}"* ]] || false   # roles may be carried over from an earlier selection
+  [[ "$output" == *"envs="*"personal,"*"machine-${MACHINE_SETUP_TEST_MACHINE:-vm}"* ]] || false   # roles may be carried over from an earlier selection
   [ -x "$HOME/.local/bin/mise" ]
   [ "$(readlink "$HOME/.zshrc")" = "$REPO_ROOT/dotfiles/zsh/.zshrc" ]
   [ "$(readlink "$HOME/.tmux.conf")" = "$REPO_ROOT/dotfiles/tmux/.tmux.conf" ]   # a group every machine list has
@@ -68,11 +67,11 @@ as_root() { if [ "$(id -u)" = 0 ]; then "$@"; else sudo -n "$@"; fi; }
   # Bootstrap installs Homebrew on a clean Mac, so "brew exists now" says nothing about whether
   # the arrange step ran; the marker does.
   [ -f "$BATS_RUN_TMPDIR/arranged" ] || skip "no pre-existing state was arranged on this machine"
-  if is_macos; then brew list hello >/dev/null; else dpkg -s sl >/dev/null; fi
+  if is_macos; then pkg_installed hello; else pkg_installed sl; fi
 }
 
 @test "the personal-only app is installed" {
-  if is_macos; then [ -d /Applications/Spotify.app ]; else dpkg -s cmatrix >/dev/null; fi
+  if is_macos; then [ -d /Applications/Spotify.app ]; else pkg_installed cmatrix; fi
 }
 
 @test "~/.claude/settings.json carries the repo settings" {
@@ -82,7 +81,7 @@ as_root() { if [ "$(id -u)" = 0 ]; then "$@"; else sudo -n "$@"; fi; }
 @test "running bootstrap again without flags reuses the selection and changes nothing" {
   run "$REPO_ROOT/bootstrap.sh" --dir "$REPO_ROOT" --yes
   [ "$status" -eq 0 ]
-  [[ "$output" == *"envs=personal,"*"machine-${MACHINE_SETUP_TEST_MACHINE:-vm}"* ]] || false   # roles may be carried over from an earlier selection
+  [[ "$output" == *"envs="*"personal,"*"machine-${MACHINE_SETUP_TEST_MACHINE:-vm}"* ]] || false   # roles may be carried over from an earlier selection
   run mise_in_checkout bootstrap status --missing
   [ "$status" -eq 0 ]
 }

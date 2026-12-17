@@ -39,7 +39,7 @@ usage: bootstrap.sh [--profile personal|work] [--role <role>]... [--machine <id>
   --profile      personal or work; decides which apps and configs load
   --role         additive role, e.g. desktop, conquer (repeat the flag or separate with commas)
   --machine      explicit machine id; loads mise/config.machine-<id>.toml
-  --os-family    Linux only: override the family read from /etc/os-release (supported: debian)
+  --os-family    Linux only: override the family read from /etc/os-release (supported: debian, arch)
   --git-email    git user.email on this machine (saved; later runs keep it; '' resets to the default)
   --dir          use this existing checkout instead of cloning
   --repo/--ref   where to clone from and what to check out (default: main of the public repo)
@@ -99,11 +99,13 @@ case "$arch" in
   x86_64|amd64) arch=x64 ;;
 esac
 family=
+distro=
 if [ "$os" = linux ]; then
   id='' id_like=''
-  if [ -r /etc/os-release ]; then
-    id=$(sed -n 's/^ID=//p' /etc/os-release | tr -d '"')
-    id_like=$(sed -n 's/^ID_LIKE=//p' /etc/os-release | tr -d '"')
+  os_release=${MACHINE_SETUP_OS_RELEASE:-/etc/os-release}
+  if [ -r "$os_release" ]; then
+    id=$(sed -n 's/^ID=//p' "$os_release" | tr -d "\"'")
+    id_like=$(sed -n 's/^ID_LIKE=//p' "$os_release" | tr -d "\"'")
   fi
   case " $id $id_like " in
     *" debian "*|*" ubuntu "*) family=debian ;;
@@ -114,13 +116,16 @@ if [ "$os" = linux ]; then
   esac
   [ -z "$os_family_override" ] || family=$os_family_override
   case "$family" in
-    debian) ;;
-    *) die "unsupported Linux family '$family' (only debian-family distributions are supported so far; pass --os-family debian for an odd derivative)" 2 ;;
+    debian|arch) ;;
+    *) die "unsupported Linux family '$family' (supported: debian, arch; pass --os-family debian or --os-family arch for an odd derivative)" 2 ;;
   esac
+  if [ "$family" = arch ] && [ "$id" = omarchy ]; then
+    distro=omarchy
+  fi
 else
   [ -z "$os_family_override" ] || die "--os-family only applies on Linux" 2
 fi
-log "os=$os${family:+ family=$family} arch=$arch"
+log "os=$os${family:+ family=$family}${distro:+ distro=$distro} arch=$arch"
 
 # ---------------------------------------------------------------- validation
 case "$profile" in
@@ -172,37 +177,48 @@ apt_update() {
     sleep "$APT_RETRY"; apt_waited=$((apt_waited + APT_RETRY + 1))
   done
 }
-install_prerequisites() {
-  if [ "$os" = linux ]; then
-    if ! have git || ! have curl || [ ! -e /etc/ssl/certs/ca-certificates.crt ]; then
-      log "installing git, curl and CA certificates with apt"
-      # A freshly booted Ubuntu runs unattended-upgrades, which holds the dpkg lock for minutes: wait
-      # for it (up to APT_LOCK_WAIT seconds) instead of failing at once (ADR 0001 F-60).
-      apt_update || die "apt-get update failed (its own message is above); fix that and re-run"
-      DEBIAN_FRONTEND=noninteractive as_root apt-get -o "DPkg::Lock::Timeout=$APT_LOCK_WAIT" install -y -qq --no-install-recommends git curl ca-certificates \
-        || die "apt-get could not install git, curl and ca-certificates (its own message is above); fix that and re-run"
-    fi
-  else
+install_prereqs_debian() {
+  have git && have curl && [ -e /etc/ssl/certs/ca-certificates.crt ] && return 0
+  log "installing git, curl and CA certificates with apt"
+  # A freshly booted Ubuntu runs unattended-upgrades, which holds the dpkg lock for minutes: wait
+  # for it (up to APT_LOCK_WAIT seconds) instead of failing at once (ADR 0001 F-60).
+  apt_update || die "apt-get update failed (its own message is above); fix that and re-run"
+  DEBIAN_FRONTEND=noninteractive as_root apt-get -o "DPkg::Lock::Timeout=$APT_LOCK_WAIT" install -y -qq --no-install-recommends git curl ca-certificates \
+    || die "apt-get could not install git, curl and ca-certificates (its own message is above); fix that and re-run"
+}
+install_prereqs_arch() {
+  have git && have curl && [ -e /etc/ssl/certs/ca-certificates.crt ] && return 0
+  log "installing git, curl and CA certificates with pacman"
+  as_root pacman -Sy --noconfirm --needed git curl ca-certificates \
+    || die "pacman could not install git, curl and ca-certificates (its own message is above); fix that and re-run"
+}
+install_prereqs_macos() {
+  if ! xcode-select -p >/dev/null 2>&1; then
+    log "installing the Xcode Command Line Tools"
+    # Headless path first: ask softwareupdate for the CLT label (works with sudo and no GUI).
+    touch /tmp/.com.apple.dt.CommandLineTools.installondemand.in-progress
+    # The label is "Command Line Tools for Xcode-15.3" on older releases and
+    # "Command Line Tools for Xcode 27.0-27.0" from macOS 27; match both, take the newest.
+    label=$(softwareupdate -l 2>/dev/null | sed -n 's/^\* Label: \(Command Line Tools for Xcode.*\)$/\1/p' | sort | tail -1 || true)
+    if [ -n "$label" ]; then as_root softwareupdate -i "$label" --verbose || true; fi
+    rm -f /tmp/.com.apple.dt.CommandLineTools.installondemand.in-progress
     if ! xcode-select -p >/dev/null 2>&1; then
-      log "installing the Xcode Command Line Tools"
-      # Headless path first: ask softwareupdate for the CLT label (works with sudo and no GUI).
-      touch /tmp/.com.apple.dt.CommandLineTools.installondemand.in-progress
-      # The label is "Command Line Tools for Xcode-15.3" on older releases and
-      # "Command Line Tools for Xcode 27.0-27.0" from macOS 27; match both, take the newest.
-      label=$(softwareupdate -l 2>/dev/null | sed -n 's/^\* Label: \(Command Line Tools for Xcode.*\)$/\1/p' | sort | tail -1 || true)
-      if [ -n "$label" ]; then as_root softwareupdate -i "$label" --verbose || true; fi
-      rm -f /tmp/.com.apple.dt.CommandLineTools.installondemand.in-progress
-      if ! xcode-select -p >/dev/null 2>&1; then
-        xcode-select --install >/dev/null 2>&1 || true
-        log "waiting for the Command Line Tools installer to finish (accept the dialog if one appeared)"
-        while ! xcode-select -p >/dev/null 2>&1; do sleep 10; done
-      fi
-    fi
-    if [ ! -x /opt/homebrew/bin/brew ]; then
-      log "installing Homebrew (mise pours into the same prefix; brew stays available for uninstall and for you)"
-      NONINTERACTIVE=1 /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
+      xcode-select --install >/dev/null 2>&1 || true
+      log "waiting for the Command Line Tools installer to finish (accept the dialog if one appeared)"
+      while ! xcode-select -p >/dev/null 2>&1; do sleep 10; done
     fi
   fi
+  if [ ! -x /opt/homebrew/bin/brew ]; then
+    log "installing Homebrew (mise pours into the same prefix; brew stays available for uninstall and for you)"
+    NONINTERACTIVE=1 /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
+  fi
+}
+install_prerequisites() {
+  case "$os:$family" in
+    linux:debian) install_prereqs_debian ;;
+    linux:arch)   install_prereqs_arch ;;
+    macos:*)      install_prereqs_macos ;;
+  esac
 }
 
 MISE="$HOME/.local/bin/mise"
@@ -327,12 +343,25 @@ compute_envs() {
     esac
   done
   envs="$envs,machine-$machine"
-  # Role and profile overlays per OS: mise/config.<env>-<os>.toml is selected right after <env> when the
-  # checkout has it (OS-specific files, services and packages that belong to a role).
+  # Base OS-family/distro overlays (e.g. mise/config.linux-debian.toml, mise/config.linux-arch.toml)
+  # load first, right after auto_env's mise/config.linux.toml, so profile, role and machine layers
+  # override them. Role, profile and machine overlays per OS, family and distro follow each <env>.
   expanded=''
+  if [ -n "$family" ] && [ -f "$checkout/mise/config.$os-$family.toml" ]; then
+    expanded=",$os-$family"
+  fi
+  if [ -n "$distro" ] && [ -f "$checkout/mise/config.$os-$distro.toml" ]; then
+    expanded="$expanded,$os-$distro"
+  fi
   for e in $(printf '%s' "$envs" | tr ',' ' '); do
     expanded="$expanded,$e"
     [ -f "$checkout/mise/config.$e-$os.toml" ] && expanded="$expanded,$e-$os"
+    if [ -n "$family" ] && [ -f "$checkout/mise/config.$e-$os-$family.toml" ]; then
+      expanded="$expanded,$e-$os-$family"
+    fi
+    if [ -n "$distro" ] && [ -f "$checkout/mise/config.$e-$os-$distro.toml" ]; then
+      expanded="$expanded,$e-$os-$distro"
+    fi
   done
   envs=${expanded#,}
   if [ -n "$skipped" ]; then
@@ -380,14 +409,19 @@ stow_managed() {
   done
   return 1
 }
+install_jq_debian() { DEBIAN_FRONTEND=noninteractive as_root apt-get install -y -qq --no-install-recommends jq; }
+install_jq_arch()   { as_root pacman -Sy --noconfirm --needed jq; }
 take_over_stow() {   # take_over_stow dry|real
   log "this home links into the Stow dir $stow_dir; taking it over (ADR 0001 D-42)"
   log "packages the removal allowlist removes on this machine, if installed:"
   "$MISE" run remove-packages --dry-run || die "could not list the packages the removal allowlist removes"
-  # The migration reads mise's plan with jq; macOS ships it from 15, a fresh Ubuntu does not.
+  # The migration reads mise's plan with jq; macOS ships it from 15, a fresh Linux may not.
   if ! have jq; then
-    [ "$os" = linux ] || die "the migration needs jq; install it (brew install jq) and re-run"
-    DEBIAN_FRONTEND=noninteractive as_root apt-get install -y -qq --no-install-recommends jq
+    case "$os:$family" in
+      linux:debian) install_jq_debian ;;
+      linux:arch)   install_jq_arch ;;
+      *) die "the migration needs jq; install it (brew install jq) and re-run" ;;
+    esac
   fi
   [ "$os" != macos ] || log "if macOS asks to let this terminal read the Desktop folder, allow it: the migration waits for that answer"
   if ! "$checkout/tasks/migrate" --checkout "$checkout" --stow-dir "$stow_dir" --yes --dry-run; then
@@ -402,6 +436,17 @@ take_over_stow() {   # take_over_stow dry|real
   mkdir -p "$(dirname "$MIGRATED_MARK")" && printf '%s\n' "$stow_dir" > "$MIGRATED_MARK"
   log "migrated from $stow_dir; it was not touched, so remove it once you are happy"
   migrated=1
+}
+
+# Omarchy pre-populates regular files/symlinks and a non-git ~/.config/nvim (LazyVim).
+# Delegate pre-bootstrap backup to tasks/prepare-omarchy on Omarchy non-Stow homes.
+prepare_omarchy() {   # prepare_omarchy dry|real
+  [ "$distro" = omarchy ] || return 0
+  if [ "$1" = dry ]; then
+    bash "$checkout/tasks/prepare-omarchy" --checkout "$checkout" --envs "$envs" --mise "$MISE" --dry-run
+  else
+    bash "$checkout/tasks/prepare-omarchy" --checkout "$checkout" --envs "$envs" --mise "$MISE"
+  fi
 }
 
 # ---------------------------------------------------------------- main
@@ -431,14 +476,15 @@ if ! "$MISE" settings get trusted_config_paths 2>/dev/null | grep -qF "\"$checko
 fi
 "$MISE" trust --quiet >/dev/null 2>&1 || true
 if [ "$dry_run" = 1 ]; then
-  if stow_managed; then take_over_stow dry; fi
+  if stow_managed; then take_over_stow dry; else prepare_omarchy dry; fi
   "$MISE" bootstrap --dry-run
   exit 0
 fi
 if stow_managed; then take_over_stow real; fi
 system_update_once
+[ "$migrated" = 1 ] || prepare_omarchy real
 log "converging with mise bootstrap"
-# --update refreshes apt metadata so a repository added in this run (pre-packages files) is usable.
+# --update refreshes package metadata (apt/pacman) so a repository added in this run (pre-packages files) is usable.
 # Services need systemd as PID 1; in a container (CI, WSL1) mise refuses the change (ADR 0001 F-36).
 if [ "$os" = linux ] && [ ! -d /run/systemd/system ]; then
   log "no systemd on this machine: declared services are installed but not enabled or started"
