@@ -22,11 +22,14 @@ finding or decision is written up.
   test VMs offer 4.1) closes it at once. The `vm` machine starts it with Mesa's
   software renderer instead (`LIBGL_ALWAYS_SOFTWARE=1`); real hardware keeps
   the GPU;
-- on a Linux desktop: 1Password's desktop app exists for x86_64 only (arm64
-  gets the CLI), and its SSH agent is switched on in the app's settings by
-  hand; Google Chrome is not declared (Google publishes no Linux arm64
-  build); Todoist's desktop app is installed on x86_64 only (Doist publishes
-  no Linux arm64 build; the `td` CLI is on every machine);
+- on a Linux desktop: on Debian/Ubuntu 1Password's desktop app exists for
+  x86_64 only (arm64 gets the CLI; Omarchy ships the desktop app for both
+  x86_64 and arm64 in `[omarchy]`), and its SSH agent is switched on in the
+  app's settings by hand; on stock Arch without `[omarchy]`, AUR-only apps
+  (1Password, VS Code, Cursor, Brave) are not installed automatically; Google
+  Chrome is not declared (Google publishes no Linux arm64 build); Todoist's
+  desktop app is installed on x86_64 only (Doist publishes no Linux arm64
+  build; the `td` CLI is on every machine);
 - moving an existing `~/.ssh/config` into `~/.ssh/config.d/` for you, and
   carrying over a machine's own git settings: both are done by hand before a
   takeover (see [Taking over a machine that Stow manages](taking-over-a-machine.md));

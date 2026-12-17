@@ -1,0 +1,85 @@
+#!/usr/bin/env bash
+# Configure Superlogical's [rex] pacman repository on Arch-family Linux:
+#   1. Extract non-revoked primary public key fingerprint(s) from files/rex.asc
+#   2. Ensure pacman's keyring is initialized, import files/rex.asc, and locally sign each key
+#   3. Ensure `Include = /etc/pacman.d/rex.conf` is in /etc/pacman.conf (idempotent)
+#   4. Refresh pacman sync databases so [rex] is available to mise's packages phase
+#
+# Runs as a pre-packages hook in mise/config.linux-arch.toml (and mise/config.desktop-linux-arch.toml).
+# Usage: tasks/platform/rex-repo-arch [--key <asc>] [--pacman-conf <path>] [--repo-conf <path>] [--trustdb <path>]
+set -euo pipefail
+here=$(cd "$(dirname "$0")/../.." && pwd)
+# shellcheck source=tasks/lib/platform.sh
+. "$here/tasks/lib/platform.sh"
+
+key_file="$here/files/rex.asc"
+pacman_conf="/etc/pacman.conf"
+repo_conf="/etc/pacman.d/rex.conf"
+trustdb="/etc/pacman.d/gnupg/trustdb.gpg"
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --key) key_file=$2; shift 2 ;;
+    --pacman-conf) pacman_conf=$2; shift 2 ;;
+    --repo-conf) repo_conf=$2; shift 2 ;;
+    --trustdb) trustdb=$2; shift 2 ;;
+    -h|--help) echo "usage: rex-repo-arch [--key <asc>] [--pacman-conf <path>] [--repo-conf <path>] [--trustdb <path>]"; exit 0 ;;
+    *) echo "rex-repo-arch: unknown argument: $1" >&2; exit 2 ;;
+  esac
+done
+
+say() { echo "rex-repo-arch: $*"; }
+fail() { echo "rex-repo-arch: error: $*" >&2; exit 1; }
+
+[ "$(uname -s)" = Linux ] || { say "Linux only; skipping"; exit 0; }
+command -v pacman-key >/dev/null 2>&1 || fail "pacman-key is required"
+command -v pacman >/dev/null 2>&1 || fail "pacman is required"
+[ -r "$key_file" ] || fail "signing key $key_file not found"
+
+export PATH="$PATH:/opt/homebrew/bin:/home/linuxbrew/.linuxbrew/bin"
+command -v gpg >/dev/null 2>&1 || fail "gpg is required to read $key_file"
+
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/rex-repo-arch.XXXXXX")
+trap 'rm -rf "$tmp"' EXIT
+chmod 700 "$tmp"
+
+fprs=$(gpg --homedir "$tmp" --show-keys --with-colons "$key_file" 2>/dev/null | awk -F: '
+  $1 == "pub" { want = ($2 != "r") }
+  $1 == "fpr" && want { print $10; want = 0 }
+')
+[ -n "$fprs" ] || fail "no non-revoked primary public key found in $key_file"
+
+if [ ! -e "$trustdb" ]; then
+  say "initializing pacman keyring"
+  as_root pacman-key --init || fail "pacman-key --init failed"
+fi
+
+as_root pacman-key --add "$key_file" || fail "pacman-key --add $key_file failed"
+while IFS= read -r fpr; do
+  [ -n "$fpr" ] || continue
+  as_root pacman-key --lsign-key "$fpr" || fail "pacman-key --lsign-key $fpr failed"
+done <<<"$fprs"
+say "trusted Rex signing key"
+
+if [ ! -f "$repo_conf" ]; then
+  as_root install -d -m 0755 "$(dirname "$repo_conf")" || fail "could not create directory for $repo_conf"
+  cat <<'EOF' | as_root tee "$repo_conf" >/dev/null || fail "could not write $repo_conf"
+[rex]
+SigLevel = Required DatabaseRequired
+Server = https://pkgs.superlogical.com/rex/arch/stable/$arch
+EOF
+  as_root chmod 0644 "$repo_conf" || fail "could not set mode on $repo_conf"
+  say "wrote $repo_conf"
+fi
+
+include_line="Include = $repo_conf"
+if ! grep -qxF "$include_line" "$pacman_conf" 2>/dev/null; then
+  printf '\n%s\n' "$include_line" | as_root tee -a "$pacman_conf" >/dev/null \
+    || fail "could not append '$include_line' to $pacman_conf"
+  say "added '$include_line' to $pacman_conf"
+else
+  say "'$include_line' already present in $pacman_conf"
+fi
+
+as_root pacman -Sy --noconfirm || fail "pacman -Sy failed"
+exit 0

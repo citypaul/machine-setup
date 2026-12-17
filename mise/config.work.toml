@@ -3,3 +3,4 @@
 [vars]
 remove_cask_profile = "spotify audacity discord dropbox jellyfin protonvpn shottr silentknight brave-browser battle-net calibre steam whatsapp"
 remove_apt_profile = "cmatrix"
+remove_pacman_profile = "cmatrix"

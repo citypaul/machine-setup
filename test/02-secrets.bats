@@ -15,22 +15,23 @@ setup() {
 }
 
 with_op() { export PATH="$FIXTURES/bin/op-$1:$PATH"; }
+personal_prefix() { if is_macos; then echo "personal"; else echo "linux-$(linux_family),personal,personal-linux-$(linux_family)"; fi; }
+conquer_envs() { if is_macos; then echo "conquer,conquer-macos"; else echo "conquer,conquer-linux,conquer-linux-$(linux_family)"; fi; }
 
 @test "bootstrap drops the conquer env when 1Password is locked, says so, and remembers the role" {
   with_op locked
   run "$REPO_ROOT/bootstrap.sh" --dir "$CO" --profile personal --role conquer --machine personal-macbook --select-only --yes
   [ "$status" -eq 0 ]
   [[ "$output" == *"1Password"*"conquer"* ]] || false
-  [ "$(env_list_of "$CO")" = "personal,machine-personal-macbook" ]
+  [ "$(env_list_of "$CO")" = "$(personal_prefix),machine-personal-macbook" ]
   grep -q '^roles = "conquer"$' "$CO/mise.local.toml"
 }
 
 @test "bootstrap keeps the conquer env when 1Password is signed in" {
   with_op unlocked
-  local os; if is_macos; then os=macos; else os=linux; fi
   run "$REPO_ROOT/bootstrap.sh" --dir "$CO" --profile personal --role conquer --machine personal-macbook --select-only --yes
   [ "$status" -eq 0 ]
-  [ "$(env_list_of "$CO")" = "personal,conquer,conquer-$os,machine-personal-macbook" ]
+  [ "$(env_list_of "$CO")" = "$(personal_prefix),$(conquer_envs),machine-personal-macbook" ]
 }
 
 
@@ -40,6 +41,5 @@ with_op() { export PATH="$FIXTURES/bin/op-$1:$PATH"; }
   run "$REPO_ROOT/bootstrap.sh" --dir "$CO" --profile personal --role conquer --machine personal-macbook --select-only --yes
   [ "$status" -eq 0 ]
   [[ "$output" != *"1Password"* ]] || false
-  local os; if is_macos; then os=macos; else os=linux; fi
-  [ "$(env_list_of "$CO")" = "personal,conquer,conquer-$os,machine-personal-macbook" ]
+  [ "$(env_list_of "$CO")" = "$(personal_prefix),$(conquer_envs),machine-personal-macbook" ]
 }

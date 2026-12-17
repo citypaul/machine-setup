@@ -2,6 +2,11 @@
 # ~/.local/bin and the Homebrew prefix so mise-managed runtimes and brewed CLI tools resolve without
 # an interactive shell (plan.md §4.5). The prefix is added by existence, not by a `brew` binary:
 # on Linux mise pours bottles without Homebrew itself.
+# On Omarchy, preserve OMARCHY_PATH and its agent-accounts bin when switching the login shell to zsh;
+# sourced before mise shims are prepended so mise-managed runtimes and CLIs stay first on PATH.
+if [[ -r /usr/share/omarchy/default/bash/env-bootstrap ]]; then
+  () { emulate -L sh; source /usr/share/omarchy/default/bash/env-bootstrap; }
+fi
 typeset -U path
 for _machine_setup_dir in /home/linuxbrew/.linuxbrew/sbin /home/linuxbrew/.linuxbrew/bin /opt/homebrew/sbin /opt/homebrew/bin; do
   [[ -d "$_machine_setup_dir" ]] && path=("$_machine_setup_dir" $path)

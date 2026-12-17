@@ -9,13 +9,15 @@ FIXTURES="$REPO_ROOT/test/fixtures"
 # the one that mattered, and it ran after HOME had moved).
 bootstrap_mise="$HOME/.local/bin/mise"
 
-# Path of the mise executable: $MISE_BIN, else one on PATH, else the one bootstrap installs.
+# Path of the mise executable: $MISE_BIN, else the one bootstrap installs (~/.local/bin/mise),
+# else one on PATH. Preferring ~/.local/bin/mise prevents a distro-installed /usr/sbin/mise (such
+# as Omarchy's mise-bin) from shadowing the repo's pinned binary (ADR 0001 D-47).
 # `type -P` looks only at executables, never at the `mise` shell function defined below.
 mise_bin() {
   if [ -n "${MISE_BIN:-}" ]; then printf '%s\n' "$MISE_BIN"; return 0; fi
+  if [ -x "$bootstrap_mise" ]; then printf '%s\n' "$bootstrap_mise"; return 0; fi
   local found
   if found=$(type -P mise 2>/dev/null) && [ -n "$found" ]; then printf '%s\n' "$found"; return 0; fi
-  if [ -x "$bootstrap_mise" ]; then printf '%s\n' "$bootstrap_mise"; return 0; fi
   return 1
 }
 mise() { "$(mise_bin)" "$@"; }
@@ -25,8 +27,61 @@ if [ -z "${MISE_BIN:-}" ] && found_mise=$(mise_bin); then export MISE_BIN="$foun
 
 is_macos() { [ "$(uname -s)" = Darwin ]; }
 is_linux() { [ "$(uname -s)" = Linux ]; }
+linux_family() {
+  is_linux || return 0
+  local id='' id_like=''
+  if [ -r /etc/os-release ]; then
+    id=$(sed -n 's/^ID=//p' /etc/os-release | tr -d "\"'")
+    id_like=$(sed -n 's/^ID_LIKE=//p' /etc/os-release | tr -d "\"'")
+  fi
+  case " $id $id_like " in
+    *" debian "*|*" ubuntu "*) echo debian ;;
+    *" arch "*) echo arch ;;
+    *) echo "${id:-unknown}" ;;
+  esac
+}
+is_debian() { [ "$(linux_family)" = debian ]; }
+is_arch() { [ "$(linux_family)" = arch ]; }
+is_omarchy() {
+  is_linux && [ -r /etc/os-release ] && [ "$(sed -n 's/^ID=//p' /etc/os-release | tr -d "\"'")" = omarchy ]
+}
 skip_unless_macos() { is_macos || skip "macOS only"; }
 skip_unless_linux() { is_linux || skip "Linux only"; }
+skip_unless_debian() { is_debian || skip "Debian-family Linux only"; }
+skip_unless_arch() { is_arch || skip "Arch-family Linux only"; }
+
+# Privilege and per-platform system-package helpers for mutating tests (keeps test files branch-free).
+as_root() { if [ "$(id -u)" = 0 ]; then "$@"; else sudo -n "$@"; fi; }
+
+pkg_install() {
+  if is_macos; then
+    brew list "$1" >/dev/null 2>&1 || brew install "$1"
+  elif is_arch; then
+    as_root pacman -Sy --noconfirm --needed "$1" >/dev/null
+  else
+    as_root apt-get install -y "$1" >/dev/null
+  fi
+}
+
+pkg_remove() {
+  if is_macos; then
+    brew uninstall "$1" >/dev/null 2>&1 || rm -rf "/opt/homebrew/Cellar/$1" "/opt/homebrew/opt/$1" "/opt/homebrew/bin/$1"
+  elif is_arch; then
+    as_root pacman -R --noconfirm "$1" >/dev/null
+  else
+    as_root apt-get remove -y "$1" >/dev/null
+  fi
+}
+
+pkg_installed() {
+  if is_macos; then
+    [ -x "/opt/homebrew/bin/$1" ] || brew list "$1" >/dev/null 2>&1
+  elif is_arch; then
+    pacman -Q "$1" >/dev/null 2>&1
+  else
+    dpkg -s "$1" >/dev/null 2>&1
+  fi
+}
 
 # Mutating tests change the machine they run on (packages, ~/.zshrc, Homebrew, /Applications).
 # They never run on a workstation by accident.

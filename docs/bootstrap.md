@@ -26,24 +26,30 @@ What happens, in order:
    once (sudo prompts, even with `--yes`) and keeps sudo unlocked until the
    run ends: several steps need root, and macOS forgets a password after
    five minutes.
-3. Installs its own prerequisites: `git`, `curl` and CA certificates on
-   Debian-family Linux; the Command Line Tools (headless, via
-   `softwareupdate`) and Homebrew on macOS.
-4. Installs a pinned mise to `~/.local/bin/mise`.
+3. Installs its own prerequisites: `git`, `curl` and CA certificates via `apt`
+   (Debian-family Linux) or `pacman` (Arch-family Linux); the Command Line
+   Tools (headless, via `softwareupdate`) and Homebrew on macOS.
+4. Installs a pinned mise to `~/.local/bin/mise` (always preferred over any
+   distro-installed `/usr/sbin/mise`).
 5. Clones this repo to `~/.local/share/machine-setup` and saves your
    selection there (profile, roles, machine id).
 6. Checks whether 1Password's CLI is signed in; roles that need a secret at
    run time (`conquer`) are skipped for this run if it is not, and it says so.
 7. On a first install only, updates the system's own packages before
-   installing anything: `apt full-upgrade` and `snap refresh` on Ubuntu;
-   Homebrew and Apple's `softwareupdate` on macOS. An Apple update that
-   needs a restart is announced, never downloaded or installed for you.
-   Later runs never upgrade; `machine-setup update` does it on purpose.
-8. Runs `mise bootstrap`: system packages, Homebrew formulae and casks,
+   installing anything: `apt full-upgrade` and `snap refresh` on Debian/Ubuntu;
+   `pacman -Syu --noconfirm` on Arch/Omarchy; Homebrew and Apple's
+   `softwareupdate` on macOS. An Apple update that needs a restart is
+   announced, never downloaded or installed for you. Later runs never upgrade;
+   `machine-setup update` does it on purpose.
+8. On Omarchy (non-Stow homes), moves any colliding pre-seeded defaults (such
+   as non-git `~/.config/nvim` and regular files at managed symlink targets
+   like `~/.config/herdr/config.toml` and `~/.config/ghostty/config`) into a
+   timestamped backup under `~/.local/state/machine-setup/omarchy-backup/`.
+9. Runs `mise bootstrap`: system packages, Homebrew formulae and casks,
    dotfile links, the removal allowlist, runtimes, the Claude settings merge.
-9. Asks you to log out and back in: a desktop session keeps the shell and
-   PATH it started with, so terminals such as Ghostty and Alacritty, and
-   launchers for new per-user apps, only pick up the change at the next login.
+10. Asks you to log out and back in: a desktop session keeps the shell and
+    PATH it started with, so terminals such as Ghostty and Alacritty, and
+    launchers for new per-user apps, only pick up the change at the next login.
 
 From then on the machine has the `machine-setup` command on its PATH; see
 [Day to day](../README.md#day-to-day).
@@ -55,7 +61,7 @@ From then on the machine has the `machine-setup` command on its PATH; see
 | `--profile personal\|work` | which apps and configs load; personal-only apps never appear on a work machine | required the first time |
 | `--role <name>` | additive set; repeat the flag or separate with commas (`desktop`, `conquer`) | none |
 | `--machine <id>` | explicit machine id; loads `mise/config.machine-<id>.toml` if it exists | required the first time |
-| `--os-family <family>` | Linux only: override the detected family for an odd derivative (supported: `debian`) | detected |
+| `--os-family <family>` | Linux only: override the detected family for an odd derivative (supported: `debian`, `arch`) | detected |
 | `--git-email <addr>` | git `user.email` on this machine; saved, so later runs keep it; `--git-email ''` goes back to the default | `git_email` in `mise.toml` |
 | `--dir <checkout>` | use this checkout instead of cloning | `~/.local/share/machine-setup` |
 | `--repo <url>`, `--ref <ref>` | where to clone from and what to check out | this repo, `main` |
@@ -108,4 +114,4 @@ cd ~/.local/share/machine-setup
 | Install Talat by hand (Apple Silicon, desktop role) | `~/.local/bin/mise run talat` |
 | Install the Herdr desktop app by hand (desktop role; the `herdr` CLI comes with every profile) | `~/.local/bin/mise run herdr-app` |
 | Install Ghostty on Ubuntu by hand (desktop role) | `~/.local/bin/mise run ghostty-linux` |
-| Update only the system's own packages (apt and snaps; Homebrew and Apple's updates, never a restart) | `~/.local/bin/mise run system-update` |
+| Update only the system's own packages (apt and snaps on Debian/Ubuntu, pacman on Arch/Omarchy; Homebrew and Apple's updates on macOS, never a restart) | `~/.local/bin/mise run system-update` |

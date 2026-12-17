@@ -1,13 +1,21 @@
 #!/usr/bin/env bats
 # tasks/system-update (ADR 0001 D-40): the whole system's own update, which a first install runs once
-# and `update` runs on purpose. apt on Debian-family Linux (and snaps where there are any); Homebrew and
-# Apple's softwareupdate on macOS, never restarting the Mac. Non-mutating: uname, apt-get, snap, brew
-# and softwareupdate are stubs that log their calls; sudo is the fake.
+# and `update` runs on purpose. Dispatches to per-platform scripts under tasks/platform/:
+#   debian -> apt-get update/full-upgrade + snap refresh
+#   arch   -> pacman -Syu --noconfirm
+#   macos  -> Homebrew update/upgrade + Apple softwareupdate (never restarting the Mac)
+# Non-mutating: PATH is isolated to a minimal tool dir + test stubs + fake sudo, so host package
+# managers (/usr/bin/apt-get, /usr/bin/pacman, /opt/homebrew/bin/brew) can never leak in.
 load helpers
 
 setup() {
   fresh_home
   BIN="$BATS_TEST_TMPDIR/bin"; mkdir -p "$BIN"
+  BARE="$BATS_TEST_TMPDIR/bare"; mkdir -p "$BARE"
+  local tool path
+  for tool in bash sh env id sed awk grep cat tr dirname rm chmod mkdir; do
+    path=$(type -P "$tool") && ln -s "$path" "$BARE/$tool"
+  done
   export CALLS="$BATS_TEST_TMPDIR/calls" FAKE_SUDO=passwordless FAKE_SUDO_STATE="$BATS_TEST_TMPDIR/sudo-unlocked"
   : > "$CALLS"
   stub uname 'echo "${FAKE_OS:-Linux}"'
@@ -17,8 +25,8 @@ setup() {
   stub softwareupdate 'echo "softwareupdate $*" >> "$CALLS"
 case "$1" in --list|-l) cat "${FAKE_SWU_LIST:-/dev/null}" ;; esac
 case " $* " in *" ${FAKE_SWU_FAIL:-none} "*) exit 1 ;; esac'
-  # Only the stubs, the fake sudo and the base system: never a real brew, snap or softwareupdate.
-  export PATH="$BIN:$FIXTURES/bin/sudo-fake:/usr/bin:/bin"
+  # Only the test stubs, fake sudo, and the minimal POSIX utilities: never any real package manager.
+  export PATH="$BIN:$FIXTURES/bin/sudo-fake:$BARE"
 }
 stub() { printf '#!/bin/sh\n%s\n' "$2" > "$BIN/$1"; chmod +x "$BIN/$1"; }
 apple_updates() {
@@ -93,4 +101,25 @@ LIST
   ! grep -q 'full-upgrade' "$CALLS" || false
   run "$REPO_ROOT/tasks/system-update" --bogus
   [ "$status" -eq 2 ]
+}
+
+@test "on Arch-family Linux (pacman, no apt-get) it runs pacman -Syu --noconfirm" {
+  rm -f "$BIN/apt-get" "$BIN/snap"
+  stub pacman 'echo "pacman $*" >> "$CALLS"; case " $* " in *" ${FAKE_PACMAN_FAIL:-none} "*) exit 1 ;; esac'
+  run "$REPO_ROOT/tasks/system-update"
+  [ "$status" -eq 0 ]
+  grep -q -x 'pacman -Syu --noconfirm' "$CALLS"
+  ! grep -q -e '^apt-get' -e '^brew' -e '^softwareupdate' "$CALLS" || false
+}
+
+@test "on Arch-family Linux a failed pacman -Syu fails the task, and --dry-run changes nothing" {
+  rm -f "$BIN/apt-get" "$BIN/snap"
+  stub pacman 'echo "pacman $*" >> "$CALLS"; case " $* " in *" ${FAKE_PACMAN_FAIL:-none} "*) exit 1 ;; esac'
+  run "$REPO_ROOT/tasks/system-update" --dry-run
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"dry run: would run pacman -Syu --noconfirm"* ]] || false
+  ! grep -q '^pacman' "$CALLS" || false
+  FAKE_PACMAN_FAIL=-Syu run "$REPO_ROOT/tasks/system-update"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"system-update: error: pacman -Syu failed"* ]] || false
 }

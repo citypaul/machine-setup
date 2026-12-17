@@ -9,10 +9,11 @@ and for the same key the later file wins:
 | File | Loaded when | Holds |
 |------|-------------|-------|
 | `mise.toml` | always | dotfile groups, base packages, runtimes, tasks |
-| `mise/config.macos.toml`, `mise/config.linux.toml` | automatically for the OS | casks and formulae, or apt packages |
-| `mise/config.personal.toml`, `mise/config.work.toml` | `--profile` | personal-only apps; the work removal allowlist |
+| `mise/config.macos.toml`, `mise/config.linux.toml` | automatically for the OS | casks and formulae on macOS; shared Linux hooks and session-path task |
+| `mise/config.linux-debian.toml`, `mise/config.linux-arch.toml` | automatically for the Linux family | base `apt` (Debian/Ubuntu) or `pacman` (Arch/Omarchy) packages |
+| `mise/config.personal.toml`, `mise/config.personal-linux-<family>.toml`, `mise/config.work.toml` | `--profile` | personal-only apps (macOS and Linux family); the work removal allowlist (`cask`, `apt`, `pacman`) |
 | `mise/config.desktop.toml`, `mise/config.conquer.toml`, `mise/config.appstore.toml` | each `--role` | the full dotfile-group list for that role; the Conquer join; App Store apps (opt in once signed in) |
-| `mise/config.<role>-<os>.toml` | automatically with the role | OS-specific parts of a role: `mise/config.conquer-linux.toml` (apt repo, service), `mise/config.desktop-macos.toml` (Dock, iTerm2 profile), `mise/config.desktop-linux.toml` (the GUI set from the vendors' apt repositories, Ghostty, Obsidian, Todoist, Docker) |
+| `mise/config.<role>-<os>[-<family>\|-<distro>].toml` | automatically with the role | OS-, family- and distro-specific parts of a role: `conquer-linux` (service) + `conquer-linux-debian` / `conquer-linux-arch`, `desktop-macos` (Dock, iTerm2 profile), `desktop-linux` (Docker service, Alacritty font size) + `desktop-linux-debian` (vendors' apt repos, Ghostty, Flatpaks) / `desktop-linux-arch` (Arch `[extra]` packages) / `desktop-linux-omarchy` (Omarchy `[omarchy]` GUI packages) |
 | `mise/config.machine-<id>.toml` | `--machine <id>` | this machine's full group list and exceptions: `personal-macbook` (Paul's MacBook Pro, its own Dock), `vm` (the two test VMs), `ci` (the runners) |
 
 Two rules that are not obvious:
@@ -35,7 +36,7 @@ file at once.
 
 | Group | Deployed when | Notes |
 |-------|---------------|-------|
-| `zsh` | always | `.zshenv` puts mise's shims first for non-interactive shells, `.zprofile` keeps them first after macOS `path_helper`, `.zshrc` activates mise interactively; `claude-profile NAME` and `claude-personal` run Claude Code with a separate config directory per profile (opt-in; the machine default goes in `~/.zshrc.local`) |
+| `zsh` | always | `.zshenv` sources Omarchy's `env-bootstrap` when present and puts mise's shims first for non-interactive shells, `.zprofile` keeps them first after macOS `path_helper`, `.zshrc` activates mise interactively; `claude-profile NAME` and `claude-personal` run Claude Code with a separate config directory per profile (opt-in; the machine default goes in `~/.zshrc.local`) |
 | `rex` | `desktop` role, `personal-macbook` and `vm` machines | the primary terminal's `~/.config/rex/init.lua`; it binds nothing, so Rex keeps its default key bindings |
 | `bin` | always | commands linked into `~/.local/bin`: `machine-setup` (see [Day to day](../README.md#day-to-day)) and `gpg-auto-sign`, the YubiKey-aware signing wrapper |
 | `ghostty` | `desktop` role, `personal-macbook` machine | both the XDG and the Library config paths |
@@ -44,11 +45,13 @@ file at once.
 [Rex](https://www.superlogical.com/rex) is the primary terminal. Its `init.lua`
 binds nothing on purpose, so Rex's default key bindings always win; the tmux,
 Zellij, Alacritty and Ghostty groups are still deployed but are not carried
-into Rex. Rex is a beta with no Homebrew cask or public download, so nothing
-here installs the app: install it by hand into `~/Applications`. For the same
-reason it is not pinned in the Dock, where every listed app must already
-exist. Theme and font live in Rex's Settings window, not in `init.lua`. After
-editing the file, run `rex config check`, then `rex config reload`.
+into Rex. Rex is installed on every machine: on macOS via `brew-cask:rex-app`
+(and pinned in the desktop Dock), and on Linux via Superlogical's native `rex`
+package repositories (`apt` on Debian/Ubuntu with an apt pin above Debian's
+Perl `rex`, `pacman` `[rex]` on Arch/Omarchy) plus `tasks/rex-server` to enable
+the per-user systemd service when a user session is running. Theme and font live
+in Rex's Settings window, not in `init.lua`. After editing the file, run
+`rex config check`, then `rex config reload`.
 
 ## Secrets and 1Password
 

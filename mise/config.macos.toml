@@ -15,6 +15,7 @@ adopt = true   # keep an existing app bundle in place instead of replacing it (p
 "brew-cask:1password" = "latest"
 "brew-cask:1password-cli" = "latest"
 "brew-cask:ghostty" = "latest"
+"brew-cask:rex-app" = "latest"
 "brew-cask:visual-studio-code" = "latest"
 
 # GUI applications do not inherit the shell's PATH; a LaunchAgent sets the login session's PATH so

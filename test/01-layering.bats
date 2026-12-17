@@ -63,9 +63,14 @@ packages_for() {
 }
 
 @test "a personal-only app is declared for personal and absent from work" {
-  local app
-  if is_macos; then app=spotify; else app=cmatrix; fi
-  packages_for personal | grep -qx "$app"
+  local app env=personal
+  if is_macos; then
+    app=spotify
+  else
+    app=cmatrix
+    env="personal,personal-linux-$(linux_family)"
+  fi
+  packages_for "$env" | grep -qx "$app"
   ! packages_for work | grep -qx "$app" || false
 }
 
@@ -73,24 +78,27 @@ packages_for() {
   run bash -c "cd '$CO' && '$(mise_bin)' -E work,machine-personal-macbook run remove-packages --dry-run"
   [ "$status" -eq 0 ]
   [[ "$output" == *"spotify"* && "$output" == *"discord"* && "$output" == *"jellyfin"* ]] || false
-  [[ "$output" == *"cmatrix"* ]] || false
+  [[ "$output" == *"allowlist (apt): "*"cmatrix"* ]] || false
+  [[ "$output" == *"allowlist (pacman): "*"cmatrix"* ]] || false
   run bash -c "cd '$CO' && '$(mise_bin)' -E personal,machine-personal-macbook run remove-packages --dry-run"
   [ "$status" -eq 0 ]
   [[ "$output" != *"spotify"* ]] || false
 }
 
-# Package keys declared in one layer file, e.g. brew-cask:spotify, apt:cmatrix.
-declared_in() { sed -n -E 's/^"((brew|brew-cask|apt|mas):[^"]+)".*/\1/p' "$CO/$1"; }
+# Package keys declared in one layer file, e.g. brew-cask:spotify, apt:cmatrix, pacman:cmatrix.
+declared_in() { sed -n -E 's/^"((brew|brew-cask|apt|pacman|mas):[^"]+)".*/\1/p' "$CO/$1"; }
 name_of() { printf '%s' "$1" | cut -d: -f2-; }
 removal_plan_for() { (cd "$CO" && mise -E "$1" run remove-packages --dry-run 2>/dev/null); }
 
 @test "every package declared in the personal layer is absent from the work selection" {
-  local work key name
+  local work f key name
   work=$(packages_for work)
-  [ -n "$(declared_in mise/config.personal.toml)" ]
-  for key in $(declared_in mise/config.personal.toml); do
-    name=$(name_of "$key")
-    if grep -qx "$name" <<<"$work"; then echo "$name is declared for personal but present in work"; return 1; fi
+  for f in mise/config.personal.toml mise/config.personal-linux-debian.toml mise/config.personal-linux-arch.toml; do
+    [ -n "$(declared_in "$f")" ]
+    for key in $(declared_in "$f"); do
+      name=$(name_of "$key")
+      if grep -qx "$name" <<<"$work"; then echo "$name ($f) is declared for personal but present in work"; return 1; fi
+    done
   done
 }
 
@@ -119,24 +127,52 @@ removal_plan_for() { (cd "$CO" && mise -E "$1" run remove-packages --dry-run 2>/
   [[ "$plan" != *"protonvpn"* ]] || false
 }
 
-@test "the Linux desktop overlay declares the GUI set from the vendors' repositories for both profiles (D7)" {
-  skip_unless_linux   # packages status lists only this OS's managers (no apt or flatpak entries on a Mac)
-  local pk want; pk=$(packages_for personal,desktop,desktop-linux)
+@test "the Linux base layer splits apt and pacman cleanly into family overlays" {
+  ! grep -qE '^"(apt|pacman):' "$CO/mise/config.linux.toml" || false
+  for want in zsh git curl ca-certificates jq tree build-essential pinentry-curses; do
+    grep -q "^\"apt:$want\"" "$CO/mise/config.linux-debian.toml" || { echo "missing apt:$want"; return 1; }
+  done
+  for want in zsh git curl ca-certificates jq tree diffutils base-devel pinentry rex; do
+    grep -q "^\"pacman:$want\"" "$CO/mise/config.linux-arch.toml" || { echo "missing pacman:$want"; return 1; }
+  done
+}
+
+@test "the Debian-family Linux desktop overlay declares the GUI set from the vendors' repositories for both profiles (D7)" {
+  skip_unless_debian
+  local pk want
+  pk=$(packages_for personal,desktop,desktop-linux,desktop-linux-debian)
   for want in code cursor firefox brave-browser alacritty docker-ce docker-compose-plugin flatpak 1password-cli md.obsidian.Obsidian; do
     grep -qx "$want" <<<"$pk" || { echo "missing $want"; return 1; }
   done
   # 1Password's desktop app exists for x86_64 only; its arm64 repository ships the CLI alone.
   if [ "$(uname -m)" = x86_64 ]; then grep -qx 1password <<<"$pk"; else ! grep -qx 1password <<<"$pk"; fi
-  pk=$(packages_for work,desktop,desktop-linux)
+  pk=$(packages_for work,desktop,desktop-linux,desktop-linux-debian)
   grep -qx code <<<"$pk"
+  ! grep -qx spotify <<<"$pk" || false
+}
+
+@test "the Arch and Omarchy Linux desktop overlays declare native pacman packages for both profiles" {
+  skip_unless_arch
+  local pk want
+  pk=$(packages_for personal,desktop,desktop-linux,desktop-linux-arch)
+  for want in firefox alacritty ghostty docker docker-buildx docker-compose flatpak obsidian; do
+    grep -qx "$want" <<<"$pk" || { echo "missing $want"; return 1; }
+  done
+  pk=$(packages_for personal,desktop,desktop-linux,desktop-linux-arch,desktop-linux-omarchy)
+  for want in 1password 1password-cli visual-studio-code-bin cursor-bin brave-bin; do
+    grep -qx "$want" <<<"$pk" || { echo "missing $want"; return 1; }
+  done
+  pk=$(packages_for work,desktop,desktop-linux,desktop-linux-arch,desktop-linux-omarchy)
+  grep -qx visual-studio-code-bin <<<"$pk"
   ! grep -qx spotify <<<"$pk" || false
 }
 
 @test "Todoist's desktop app comes with the desktop role on both profiles: the cask on a Mac, the Flatpak on x86_64 Linux" {
   # Doist builds for x86_64 Linux only: its snap, which the Flathub package repackages, has no arm64 build.
-  local pk want=
+  local pk want= suffix=""
+  if is_linux; then suffix=",desktop-linux,desktop-linux-$(linux_family)"; fi
   case "$(uname -s)/$(uname -m)" in Darwin/*) want=todoist-app ;; Linux/x86_64) want=com.todoist.Todoist ;; esac
-  for pk in "$(packages_for personal,desktop,desktop-linux)" "$(packages_for work,desktop,desktop-linux)"; do
+  for pk in "$(packages_for "personal,desktop$suffix")" "$(packages_for "work,desktop$suffix")"; do
     if [ -n "$want" ]; then grep -qx "$want" <<<"$pk"; else ! grep -qi todoist <<<"$pk" || false; fi
   done
 }
@@ -176,11 +212,26 @@ removal_plan_for() { (cd "$CO" && mise -E "$1" run remove-packages --dry-run 2>/
 # The Dock list a file declares, as comma-separated app names.
 dock_of() { sed -n '/^\[bootstrap.macos.dock\]/,/^\]/p' "$CO/$1" | sed -n 's|.*/\([^/]*\)\.app",.*|\1|p' | tr '\n' ','; }
 
-@test "the Dock leads with Slack and pins Talat after FluidVoice, on the desktop role and on personal-macbook (D-38)" {
-  [[ "$(dock_of mise/config.desktop-macos.toml)" == "Slack,Fantastical,"* ]] || false
+@test "the Dock leads with Slack, pins Rex before Alacritty, and pins Talat after FluidVoice (D-38)" {
+  [[ "$(dock_of mise/config.desktop-macos.toml)" == "Slack,Fantastical,Rex,Alacritty,"* ]] || false
   [[ "$(dock_of mise/config.desktop-macos.toml)" == *",FluidVoice,Talat,Obsidian," ]] || false
-  [[ "$(dock_of mise/config.machine-personal-macbook.toml)" == "Slack,Spotify,Fantastical,"* ]] || false
+  [[ "$(dock_of mise/config.machine-personal-macbook.toml)" == "Slack,Spotify,Fantastical,Rex,Alacritty,"* ]] || false
   [[ "$(dock_of mise/config.machine-personal-macbook.toml)" == *",FluidVoice,Talat,Obsidian," ]] || false
+}
+
+@test "Rex is declared across all three platforms, pinned on Debian, and keeps rex-repo-arch on Arch desktop" {
+  grep -q '^"brew-cask:rex-app" = "latest"' "$CO/mise/config.macos.toml"
+  grep -q '^"apt:rex" = "latest"' "$CO/mise/config.linux-debian.toml"
+  grep -q 'pkgs.superlogical.com/rex/apt' "$CO/mise/config.linux-debian.toml"
+  grep -q 'Pin-Priority: -1' "$CO/mise/config.linux-debian.toml"
+  grep -q '^"pacman:rex" = "latest"' "$CO/mise/config.linux-arch.toml"
+  grep -q 'pkgs.superlogical.com/rex/arch/stable/\$arch' "$CO/mise/config.linux-arch.toml"
+  # Hooks replace per key across files (F-37): desktop-linux-arch must keep rex-repo-arch beside flathub.
+  local base_hook desk_hook
+  base_hook=$(sed -n '/^\[bootstrap.hooks\]/,/^$/p' "$CO/mise/config.linux-arch.toml" | grep '^pre-packages')
+  desk_hook=$(sed -n '/^\[bootstrap.hooks\]/,/^$/p' "$CO/mise/config.desktop-linux-arch.toml" | grep '^pre-packages')
+  [[ "$base_hook" == *'"mise run rex-repo-arch"'* ]] || false
+  [[ "$desk_hook" == *'"mise run rex-repo-arch"'*'"mise run flathub"'* ]] || false
 }
 
 @test "on a desktop Mac, Talat is installed in the post-dotfiles hook, before the Dock phase, and the login shell is still set (D-38)" {
@@ -203,11 +254,11 @@ dock_of() { sed -n '/^\[bootstrap.macos.dock\]/,/^\]/p' "$CO/$1" | sed -n 's|.*/
 @test "Cursor's own package never adds a second apt source: the pre-packages hook answers its question first (D-39)" {
   # Cursor's package would write cursor.sources with another key path beside the declared cursor.list,
   # and apt refuses a repository configured twice with different Signed-By values.
-  local hook; hook=$(sed -n '/^\[bootstrap.hooks\]/,/^$/p' "$CO/mise/config.desktop-linux.toml" | grep '^pre-packages')
+  local hook; hook=$(sed -n '/^\[bootstrap.hooks\]/,/^$/p' "$CO/mise/config.desktop-linux-debian.toml" | grep '^pre-packages')
   [[ "$hook" == *'"mise run flathub"'* ]] || false
   [[ "$hook" == *'"mise run cursor-repo"'* ]] || false
   grep -q 'cursor/add-cursor-repo boolean false' "$CO/tasks/cursor-repo"
-  grep -q 'signed-by=/etc/apt/keyrings/cursor.asc' "$CO/mise/config.desktop-linux.toml"
+  grep -q 'signed-by=/etc/apt/keyrings/cursor.asc' "$CO/mise/config.desktop-linux-debian.toml"
 }
 
 @test "every file a layer installs by relative path exists: mise resolves the path from the layer file's own folder" {

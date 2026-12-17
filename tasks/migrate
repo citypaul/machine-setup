@@ -8,6 +8,9 @@
 # created are removed, originals (links and files) are restored, directories we created are removed.
 # Test hooks: MACHINE_SETUP_MIGRATE_FAIL_AFTER_WRITES=<n>, MACHINE_SETUP_MIGRATE_FAIL_AT=verify.
 set -euo pipefail
+here=$(cd "$(dirname "$0")/.." && pwd)
+# shellcheck source=tasks/lib/platform.sh
+. "$here/tasks/lib/platform.sh"
 
 checkout='' stow_dir="$HOME/.dotfiles" skip_prereqs=0 force=0 dry=0
 while [ $# -gt 0 ]; do
@@ -27,7 +30,8 @@ die() { local code=$1; shift; printf 'migrate: error: %s\n' "$*" >&2; exit "$cod
 
 [ -n "$checkout" ] || die 2 "--checkout <dir> is required"
 checkout=$(cd "$checkout" 2>/dev/null && pwd) || die 2 "checkout $checkout does not exist"
-mise_bin=${MISE_BIN:-$(command -v mise 2>/dev/null || echo "$HOME/.local/bin/mise")}
+# Prefer ~/.local/bin/mise over a distro-installed /usr/sbin/mise (ADR 0001 D-47).
+mise_bin=$(find_mise || echo "$HOME/.local/bin/mise")
 export MISE_YES=1
 # The post-dotfiles hooks that `mise dot apply` runs call `mise` by name, so its directory must be on PATH.
 mise_dir=$(dirname "$mise_bin")
