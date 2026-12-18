@@ -1,11 +1,4 @@
 #!/usr/bin/env bash
-# Missing mise primitive: `state = "absent"` is only supported for pacman/scoop/zypper, not brew,
-# brew-cask, apt, or mas (ADR 0001 F-03). Removes only the packages named on the command line, only
-# when they are installed, with the manager that owns them; never prunes.
-#
-#   remove-packages [--brew "a b"] [--cask "a b"] [--zap "a b"] [--mas "id id"] [--apt "a b"] [--dry-run]
-#
-# --zap casks are removed with Homebrew's `--zap` (their data too); --mas ids are App Store apps.
 set -euo pipefail
 here=$(cd "$(dirname "$0")/.." && pwd)
 # shellcheck source=tasks/lib/platform.sh
@@ -25,14 +18,14 @@ while [ $# -gt 0 ]; do
 done
 
 os=$(uname -s)
-brew_prefix() {
+detect_brew_prefix() {
   if [ -x /opt/homebrew/bin/brew ]; then echo /opt/homebrew
   elif [ -x /home/linuxbrew/.linuxbrew/bin/brew ]; then echo /home/linuxbrew/.linuxbrew
   elif [ -d /opt/homebrew ] && [ "$os" = Darwin ]; then echo /opt/homebrew
   elif [ -d /home/linuxbrew/.linuxbrew ]; then echo /home/linuxbrew/.linuxbrew
   fi
 }
-prefix=$(brew_prefix || true)
+prefix=$(detect_brew_prefix || true)
 brew_bin=''
 [ -n "$prefix" ] && [ -x "$prefix/bin/brew" ] && brew_bin="$prefix/bin/brew"
 
@@ -63,8 +56,6 @@ remove_brew() {
     if [ -e "$prefix/opt/$f" ] || [ -d "$prefix/Cellar/$f" ]; then
       if [ -n "$brew_bin" ]; then
         plan formula "$f" "brew uninstall"
-        # --force: every installed version. A long-lived machine keeps old versions beside the current
-        # one, and a plain uninstall removes one of them per run (ADR 0001 F-65).
         [ "$dry" = 1 ] || "$brew_bin" uninstall --force --quiet "$f" >/dev/null
       else
         say "skipping formula $f: installed under $prefix but no brew binary to uninstall it (ADR 0001)"
@@ -73,16 +64,10 @@ remove_brew() {
   done
 }
 
-remove_cask() { # remove_cask <name> <zap:0|1>
+remove_cask() {
   local c=$1 zap=$2 caskroom="$prefix/Caskroom/$1" how="brew uninstall --cask" link target
   [ -d "$caskroom" ] || return 0
   [ "$zap" = 1 ] && how="brew uninstall --cask --zap"
-  # Ownership comes from the Caskroom metadata, not from `brew list --cask`: Homebrew lists every
-  # Caskroom directory, mise-poured ones included, but can only uninstall casks it has `.metadata`
-  # for (ADR 0001 F-04, F-17). mise records its pour in <version>/.mise-cask.toml.
-  # A cask Homebrew renamed keeps its old name as a link to the new one. Uninstalling the old name
-  # uninstalls the cask the new name owns: font-monaspace-nerd-font took font-monaspice-nerd-font
-  # with it (ADR 0001 F-65).
   if [ -L "$caskroom" ]; then
     say "skipping cask $c: it is Homebrew's old name for $(readlink "$caskroom"); remove that name instead"
     return 0
@@ -114,7 +99,6 @@ remove_casks() {
 }
 
 remove_mas() {
-  # App Store apps: `mas uninstall` needs root (the legacy Ansible task did the same).
   local mas_bin='' id
   command -v mas >/dev/null 2>&1 && mas_bin=$(command -v mas)
   [ -z "$mas_bin" ] && [ -n "$prefix" ] && [ -x "$prefix/bin/mas" ] && mas_bin="$prefix/bin/mas"

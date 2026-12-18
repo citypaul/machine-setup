@@ -1,14 +1,9 @@
 # shellcheck shell=bash
-# Shared platform, privilege and mise-resolution helpers for tasks/.
-# Sourced by bash tasks (not executed directly).
 
 as_root() {
   if [ "$(id -u)" = 0 ]; then "$@"; else sudo -n "$@"; fi
 }
 
-# Resolve the mise executable: $MISE_BIN, else bootstrap's pinned ~/.local/bin/mise,
-# else one on PATH. Preferring ~/.local/bin/mise prevents a distro-installed /usr/sbin/mise
-# (such as Omarchy's mise-bin) from shadowing the repo's pinned binary (ADR 0001 D-47).
 find_mise() {
   if [ -n "${MISE_BIN:-}" ] && [ -x "$MISE_BIN" ]; then
     printf '%s\n' "$MISE_BIN"
@@ -21,8 +16,6 @@ find_mise() {
   command -v mise 2>/dev/null || return 1
 }
 
-# Detect the platform dispatch key: macos | debian | arch | unknown.
-# Honors MACHINE_SETUP_PLATFORM or MACHINE_SETUP_OS_RELEASE when explicitly set (for tests).
 detect_platform() {
   if [ -n "${MACHINE_SETUP_PLATFORM:-}" ]; then
     printf '%s\n' "$MACHINE_SETUP_PLATFORM"

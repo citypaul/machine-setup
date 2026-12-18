@@ -1,13 +1,12 @@
 #!/usr/bin/env bash
-# Debian-family Linux system update (dispatched by tasks/system-update, ADR 0001 D-40):
-# apt-get update + full-upgrade (waiting for dpkg locks, F-60), then snap refresh if present.
 set -uo pipefail
 here=$(cd "$(dirname "$0")/../.." && pwd)
 # shellcheck source=tasks/lib/platform.sh
 . "$here/tasks/lib/platform.sh"
 
 dry_run=${1:-0}
-apt_lock_wait=900   # seconds apt waits for another package manager's lock
+APT_LOCK_WAIT_SECONDS=900
+
 say() { echo "system-update: $*"; }
 fail() { echo "system-update: error: $*" >&2; exit 1; }
 
@@ -24,11 +23,8 @@ if [ "$dry_run" = 1 ]; then
 fi
 
 say "refreshing apt and upgrading every installed package"
-# A freshly booted Ubuntu runs unattended-upgrades, which holds the dpkg lock for minutes: wait for
-# it instead of failing at once (ADR 0001 F-60).
-as_root env DEBIAN_FRONTEND=noninteractive apt-get -o "DPkg::Lock::Timeout=$apt_lock_wait" update || fail "apt-get update failed"
-# Keep a configuration file this machine changed, take the new default otherwise: never ask.
-as_root env DEBIAN_FRONTEND=noninteractive apt-get -o "DPkg::Lock::Timeout=$apt_lock_wait" -y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold full-upgrade \
+as_root env DEBIAN_FRONTEND=noninteractive apt-get -o "DPkg::Lock::Timeout=$APT_LOCK_WAIT_SECONDS" update || fail "apt-get update failed"
+as_root env DEBIAN_FRONTEND=noninteractive apt-get -o "DPkg::Lock::Timeout=$APT_LOCK_WAIT_SECONDS" -y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold full-upgrade \
   || fail "apt-get full-upgrade failed"
 
 if command -v snap >/dev/null 2>&1; then

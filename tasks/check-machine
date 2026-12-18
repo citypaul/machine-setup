@@ -1,13 +1,15 @@
 #!/usr/bin/env bash
-# The checks `mise bootstrap status` does not make (plan.md §4.4, ADR 0001 D-34): mise and its pin, the
-# saved selection, drift, the login shell, 1Password, the Conquer join, the GPG card, the skills pin, the Homebrew inventory,
-# cask images an interrupted install left attached.
-# One line per check: OK, WARN (works, something to do by hand) or FAIL (run something first); a
-# summary line last; exit 1 when anything failed. Usage: tasks/check-machine [--checkout <dir>]
 set -uo pipefail
 checkout=$(cd "$(dirname "$0")/.." && pwd)
 # shellcheck source=tasks/lib/platform.sh
 . "$checkout/tasks/lib/platform.sh"
+
+TAILSCALE_STATUS_TIMEOUT_SECONDS=10
+GPG_CARD_STATUS_TIMEOUT_SECONDS=10
+HDIUTIL_INFO_TIMEOUT_SECONDS=10
+BREW_CASKROOM_TIMEOUT_SECONDS=30
+BREW_INVENTORY_TIMEOUT_SECONDS=60
+
 while [ $# -gt 0 ]; do
   case "$1" in
     --checkout) checkout=$2; shift 2 ;;
@@ -15,6 +17,7 @@ while [ $# -gt 0 ]; do
     *) echo "check-machine: unknown argument: $1" >&2; exit 2 ;;
   esac
 done
+
 fails=0 warns=0 checks=0
 ok()   { checks=$((checks+1)); printf 'check-machine: OK    %s\n' "$*"; }
 warn() { checks=$((checks+1)); warns=$((warns+1)); printf 'check-machine: WARN  %s\n' "$*"; }
@@ -24,108 +27,136 @@ finish() {
   printf 'check-machine: %d checks, %d failed, %d warnings\n' "$checks" "$fails" "$warns"
   [ "$fails" -eq 0 ]
 }
-# Calls that can start a daemon (op, gpg-agent, the Tailscale app) run with stdin, stdout and stderr
-# only: a daemon keeps every descriptor it inherits and would hold a caller's pipe open (ADR 0001 F-41).
+
 stdio_only() { perl -e 'use POSIX (); POSIX::close($_) for 3 .. 1023; exec { $ARGV[0] } @ARGV or die "stdio_only: cannot run $ARGV[0]: $!\n"' "$@"; }
-# bounded <seconds> <command...>: the command runs in its own process group with stdio only, and the
-# whole group is stopped when the time is up, first asked (TERM), then killed. An alarm set before
-# exec is not enough: the macOS Tailscale CLI outlived it and kept check-machine's pipe open (ADR 0001 F-62).
+
 bounded() {
   perl -e 'use POSIX (); POSIX::close($_) for 3 .. 1023; my $t = shift; setpgrp(0, 0);
     my $pid = fork; if (!$pid) { exec { $ARGV[0] } @ARGV or exit 127 }
     $SIG{ALRM} = sub { $SIG{TERM} = "IGNORE"; kill "TERM", -$$; sleep 1; kill "KILL", -$$; exit 124 };
     alarm $t; waitpid $pid, 0; exit $? >> 8' "$@"
 }
+
 export PATH="$PATH:$HOME/.local/bin:/opt/homebrew/bin:/home/linuxbrew/.linuxbrew/bin"
 
-# 1. mise, at the pinned version (prefer ~/.local/bin/mise over a distro-installed /usr/sbin/mise: D-47)
-mise_bin=$(find_mise || true)
-pin=$(sed -n 's/^MISE_PIN="\(v[^"]*\)"$/\1/p' "$checkout/bootstrap.sh" 2>/dev/null)
-if [ -z "$mise_bin" ]; then
-  fail "mise: not installed; run $checkout/bootstrap.sh"
-  finish; exit 1
-fi
-mise_version=$("$mise_bin" --version 2>/dev/null | awk '{print $1}')
-if [ -n "$pin" ] && [ "v$mise_version" != "$pin" ]; then
-  fail "mise: $mise_version installed, the repo pins $pin; run $checkout/bootstrap.sh to install the pinned version"
-else
-  ok "mise: $mise_version at $mise_bin"
-fi
+mise_bin='' profile='' roles='' machine=''
 
-# 2. the saved selection
-sel="$checkout/mise.local.toml"
-saved() { sed -n "s/^$1 = \"\(.*\)\"\$/\1/p" "$sel" 2>/dev/null | head -1; }
-profile=$(saved profile); roles=$(saved roles); machine=$(saved machine)
-if [ -z "$profile" ] || [ -z "$machine" ]; then
-  fail "selection: none saved in $checkout; run $checkout/bootstrap.sh --profile … --machine … first"
-  finish; exit 1
-fi
-ok "selection: profile=$profile roles='${roles:-}' machine=$machine"
+check_pinned_mise() {
+  mise_bin=$(find_mise || true)
+  local pin mise_version
+  pin=$(sed -n 's/^MISE_PIN="\(v[^"]*\)"$/\1/p' "$checkout/bootstrap.sh" 2>/dev/null)
+  if [ -z "$mise_bin" ]; then
+    fail "mise: not installed; run $checkout/bootstrap.sh"
+    finish; exit 1
+  fi
+  mise_version=$("$mise_bin" --version 2>/dev/null | awk '{print $1}')
+  if [ -n "$pin" ] && [ "v$mise_version" != "$pin" ]; then
+    fail "mise: $mise_version installed, the repo pins $pin; run $checkout/bootstrap.sh to install the pinned version"
+  else
+    ok "mise: $mise_version at $mise_bin"
+  fi
+}
 
-# 3. drift
-if (cd "$checkout" && "$mise_bin" bootstrap status --missing >/dev/null 2>&1); then
-  ok "drift: none (mise bootstrap status --missing)"
-else
-  fail "drift: declared state is not all applied; run $checkout/bootstrap.sh --yes (mise bootstrap status --missing shows what)"
-fi
+saved_selection_var() { sed -n "s/^$1 = \"\(.*\)\"\$/\1/p" "$checkout/mise.local.toml" 2>/dev/null | head -1; }
 
-# 4. login shell
-user=$(id -un)
-if [ "$(uname -s)" = Darwin ]; then shell=$(dscl . -read "/Users/$user" UserShell 2>/dev/null | awk '{print $2}'); else shell=$(getent passwd "$user" | cut -d: -f7); fi
-case "$shell" in */zsh) ok "login shell: $shell" ;; *) warn "login shell: ${shell:-unknown}; mise run login-shell (needs sudo) or chsh -s \$(command -v zsh)" ;; esac
-# A desktop session keeps the SHELL it started with; terminals that read it (Ghostty, Alacritty) start
-# that shell until the next login (ADR 0001 F-51).
-case "$shell:${SHELL:-}" in
-  */zsh:|*/zsh:*/zsh) ;;
-  */zsh:*) warn "session: SHELL is $SHELL, not your login shell $shell; log out and back in so terminals that read SHELL (Ghostty, Alacritty) start zsh" ;;
-esac
+check_saved_selection() {
+  profile=$(saved_selection_var profile)
+  roles=$(saved_selection_var roles)
+  machine=$(saved_selection_var machine)
+  if [ -z "$profile" ] || [ -z "$machine" ]; then
+    fail "selection: none saved in $checkout; run $checkout/bootstrap.sh --profile … --machine … first"
+    finish; exit 1
+  fi
+  ok "selection: profile=$profile roles='${roles:-}' machine=$machine"
+}
 
-# 5. 1Password
-if command -v op >/dev/null 2>&1; then
-  if stdio_only op whoami >/dev/null 2>&1; then ok "1Password: signed in (op whoami)"; else warn "1Password: CLI present but not signed in; roles that need a secret are skipped until 'op signin'"; fi
-else
-  info "1Password: CLI not installed (no role needs it today)"
-fi
+check_drift() {
+  if (cd "$checkout" && "$mise_bin" bootstrap status --missing >/dev/null 2>&1); then
+    ok "drift: none (mise bootstrap status --missing)"
+  else
+    fail "drift: declared state is not all applied; run $checkout/bootstrap.sh --yes (mise bootstrap status --missing shows what)"
+  fi
+}
 
-# 6. Conquer, when the role is selected
-case " $roles " in
-  *" conquer "*)
-    if command -v tailscale >/dev/null 2>&1; then
-      state=$(bounded 10 tailscale status --json 2>/dev/null | sed -n 's/.*"BackendState": *"\([A-Za-z]*\)".*/\1/p' | head -1)
-      case "$state" in
-        Running) ok "Tailscale: connected" ;;
-        NeedsLogin) warn "Tailscale: needs a login; run mise run tailscale-join" ;;
-        "") warn "Tailscale: the daemon did not answer (on a Mac, open Tailscale.app once); then mise run tailscale-join" ;;
-        *) warn "Tailscale: $state; run mise run tailscale-join" ;;
-      esac
+check_login_shell() {
+  local user shell
+  user=$(id -un)
+  if [ "$(uname -s)" = Darwin ]; then
+    shell=$(dscl . -read "/Users/$user" UserShell 2>/dev/null | awk '{print $2}')
+  else
+    shell=$(getent passwd "$user" | cut -d: -f7)
+  fi
+  case "$shell" in
+    */zsh) ok "login shell: $shell" ;;
+    *) warn "login shell: ${shell:-unknown}; mise run login-shell (needs sudo) or chsh -s \$(command -v zsh)" ;;
+  esac
+  case "$shell:${SHELL:-}" in
+    */zsh:|*/zsh:*/zsh) ;;
+    */zsh:*) warn "session: SHELL is $SHELL, not your login shell $shell; log out and back in so terminals that read SHELL (Ghostty, Alacritty) start zsh" ;;
+  esac
+}
+
+check_onepassword() {
+  if command -v op >/dev/null 2>&1; then
+    if stdio_only op whoami >/dev/null 2>&1; then
+      ok "1Password: signed in (op whoami)"
     else
-      warn "Tailscale: not installed yet; converge again"
-    fi ;;
-esac
+      warn "1Password: CLI present but not signed in; roles that need a secret are skipped until 'op signin'"
+    fi
+  else
+    info "1Password: CLI not installed (no role needs it today)"
+  fi
+}
 
-# 7. GPG card and signing
-if command -v gpg >/dev/null 2>&1; then
-  if bounded 10 gpg --card-status >/dev/null 2>&1; then
-    # --includes: gpg-setup writes the key to ~/.gitconfig.local, which ~/.gitconfig includes.
+check_conquer() {
+  case " $roles " in
+    *" conquer "*)
+      if command -v tailscale >/dev/null 2>&1; then
+        local state
+        state=$(bounded "$TAILSCALE_STATUS_TIMEOUT_SECONDS" tailscale status --json 2>/dev/null | sed -n 's/.*"BackendState": *"\([A-Za-z]*\)".*/\1/p' | head -1)
+        case "$state" in
+          Running) ok "Tailscale: connected" ;;
+          NeedsLogin) warn "Tailscale: needs a login; run mise run tailscale-join" ;;
+          "") warn "Tailscale: the daemon did not answer (on a Mac, open Tailscale.app once); then mise run tailscale-join" ;;
+          *) warn "Tailscale: $state; run mise run tailscale-join" ;;
+        esac
+      else
+        warn "Tailscale: not installed yet; converge again"
+      fi ;;
+  esac
+}
+
+check_gpg_card() {
+  command -v gpg >/dev/null 2>&1 || return 0
+  if bounded "$GPG_CARD_STATUS_TIMEOUT_SECONDS" gpg --card-status >/dev/null 2>&1; then
+    local key
     key=$(git config --global --includes user.signingkey 2>/dev/null || true)
-    if [ -n "$key" ]; then ok "GPG: a card is present and git signs with $key"; else warn "GPG: a card is present but git has no signing key; run mise run gpg-setup"; fi
+    if [ -n "$key" ]; then
+      ok "GPG: a card is present and git signs with $key"
+    else
+      warn "GPG: a card is present but git has no signing key; run mise run gpg-setup"
+    fi
   else
     info "GPG: no card inserted (signing is configured when one is)"
   fi
-fi
+}
 
-# 8. the skills pin
-pinned=$(sed -n 's/^claude_skills_version = "\(.*\)"$/\1/p' "$checkout/mise.toml" 2>/dev/null)
-marker="$HOME/.claude/.machine-setup-skills-version"
-if [ -n "$pinned" ]; then
-  if [ -f "$marker" ] && [ "$(cat "$marker")" = "$pinned" ]; then ok "skills: at $pinned"; else warn "skills: installed '$(cat "$marker" 2>/dev/null || echo none)', pinned $pinned; converge installs the pin"; fi
-fi
+check_skills_pin() {
+  local pinned marker
+  pinned=$(sed -n 's/^claude_skills_version = "\(.*\)"$/\1/p' "$checkout/mise.toml" 2>/dev/null)
+  marker="$HOME/.claude/.machine-setup-skills-version"
+  [ -n "$pinned" ] || return 0
+  if [ -f "$marker" ] && [ "$(cat "$marker")" = "$pinned" ]; then
+    ok "skills: at $pinned"
+  else
+    warn "skills: installed '$(cat "$marker" 2>/dev/null || echo none)', pinned $pinned; converge installs the pin"
+  fi
+}
 
-# 9. cask images left attached: mise attaches a cask's image from its cache to install it, and an
-# interrupted install leaves it attached; mise cannot attach it again (ADR 0001 F-54). The first whole
-# disk listed for an image is the one to detach.
-if command -v hdiutil >/dev/null 2>&1; then
-  attached=$(bounded 10 hdiutil info 2>/dev/null | awk '/^image-path/ { img = substr($0, index($0, ":") + 2) } /^\/dev\/disk[0-9]+[ \t]/ && index(img, "/system-brew/casks/") { print $1 "\t" img; img = "" }')
+check_attached_cask_images() {
+  command -v hdiutil >/dev/null 2>&1 || return 0
+  local attached dev img
+  attached=$(bounded "$HDIUTIL_INFO_TIMEOUT_SECONDS" hdiutil info 2>/dev/null | awk '/^image-path/ { img = substr($0, index($0, ":") + 2) } /^\/dev\/disk[0-9]+[ \t]/ && index(img, "/system-brew/casks/") { print $1 "\t" img; img = "" }')
   if [ -z "$attached" ]; then
     ok "cask images: none left attached"
   else
@@ -133,43 +164,57 @@ if command -v hdiutil >/dev/null 2>&1; then
       fail "cask image: ${img##*/} is still attached ($dev), left by an interrupted install; mise cannot install it until you run: hdiutil detach $dev"
     done <<<"$attached"
   fi
-fi
+}
 
-# 10. the Homebrew inventory: a top-level formula or cask that no selected layer declares exists on
-# this machine only, so the next machine built from the repo would miss it (ADR 0001 D-43). Each
-# one is declared, put on a removal list, or named in unmanaged_brew / unmanaged_cask in mise.toml.
-brew_bin=$(command -v brew 2>/dev/null || true)
-if [ -n "$brew_bin" ] && [ -n "$profile" ] && [ -n "$machine" ]; then
-  var() { sed -n "s/^$1 = \"\(.*\)\"\$/\1/p" "$checkout/mise.toml" 2>/dev/null | head -1; }
+base_var() { sed -n "s/^$1 = \"\(.*\)\"\$/\1/p" "$checkout/mise.toml" 2>/dev/null | head -1; }
+
+check_homebrew_inventory() {
+  local brew_bin declared caskroom n list
+  brew_bin=$(command -v brew 2>/dev/null || true)
+  [ -n "$brew_bin" ] && [ -n "$profile" ] && [ -n "$machine" ] || return 0
   declared=$(cd "$checkout" && "$mise_bin" bootstrap packages status 2>/dev/null | awk '$1=="brew" || $1=="brew-cask" { n=$2; sub(/.*\//, "", n); print $1 ":" n }')
   if [ -z "$declared" ]; then
     info "inventory: mise lists no declared Homebrew packages here; not checked"
-  else
-    extra=()
-    caskroom=$(bounded 30 "$brew_bin" --caskroom 2>/dev/null)
-    while IFS= read -r n; do
-      n=${n##*/}; [ -n "$n" ] || continue
-      grep -qxF "brew:$n" <<<"$declared" && continue
-      case " $(var unmanaged_brew) " in *" $n "*) continue ;; esac
-      extra+=("$n")
-    done < <(bounded 60 "$brew_bin" leaves 2>/dev/null)
-    while IFS= read -r n; do
-      [ -n "$n" ] || continue
-      grep -qxF "brew-cask:$n" <<<"$declared" && continue
-      [ -L "$caskroom/$n" ] && continue   # a renamed cask's old name, a link to the new one
-      case " $(var unmanaged_cask) " in *" $n "*) continue ;; esac
-      extra+=("$n (cask)")
-    done < <(bounded 60 "$brew_bin" list --cask -1 2>/dev/null)
-    if [ ${#extra[@]} -eq 0 ]; then
-      ok "inventory: every installed Homebrew formula and cask is declared or listed as unmanaged"
-    else
-      list=$(printf '%s, ' "${extra[@]}")
-      warn "inventory: ${#extra[@]} installed by hand, in no layer: ${list%, }. Declare each, put it on a removal list, or name it in unmanaged_brew / unmanaged_cask (mise.toml)"
-    fi
+    return 0
   fi
-fi
+  local extra=()
+  caskroom=$(bounded "$BREW_CASKROOM_TIMEOUT_SECONDS" "$brew_bin" --caskroom 2>/dev/null)
+  while IFS= read -r n; do
+    n=${n##*/}; [ -n "$n" ] || continue
+    grep -qxF "brew:$n" <<<"$declared" && continue
+    case " $(base_var unmanaged_brew) " in *" $n "*) continue ;; esac
+    extra+=("$n")
+  done < <(bounded "$BREW_INVENTORY_TIMEOUT_SECONDS" "$brew_bin" leaves 2>/dev/null)
+  while IFS= read -r n; do
+    [ -n "$n" ] || continue
+    grep -qxF "brew-cask:$n" <<<"$declared" && continue
+    [ -L "$caskroom/$n" ] && continue
+    case " $(base_var unmanaged_cask) " in *" $n "*) continue ;; esac
+    extra+=("$n (cask)")
+  done < <(bounded "$BREW_INVENTORY_TIMEOUT_SECONDS" "$brew_bin" list --cask -1 2>/dev/null)
+  if [ ${#extra[@]} -eq 0 ]; then
+    ok "inventory: every installed Homebrew formula and cask is declared or listed as unmanaged"
+  else
+    list=$(printf '%s, ' "${extra[@]}")
+    warn "inventory: ${#extra[@]} installed by hand, in no layer: ${list%, }. Declare each, put it on a removal list, or name it in unmanaged_brew / unmanaged_cask (mise.toml)"
+  fi
+}
 
-# 11. where services cannot be managed
-if [ "$(uname -s)" = Linux ] && [ ! -d /run/systemd/system ]; then info "services: no systemd here, declared services are installed but not started (F-36)"; fi
+check_systemd_availability() {
+  if [ "$(uname -s)" = Linux ] && [ ! -d /run/systemd/system ]; then
+    info "services: no systemd here, declared services are installed but not started (F-36)"
+  fi
+}
 
+check_pinned_mise
+check_saved_selection
+check_drift
+check_login_shell
+check_onepassword
+check_conquer
+check_gpg_card
+check_skills_pin
+check_attached_cask_images
+check_homebrew_inventory
+check_systemd_availability
 finish

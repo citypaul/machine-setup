@@ -1,12 +1,4 @@
 #!/usr/bin/env bash
-# The whole system's own update (ADR 0001 D-40): what `apt full-upgrade` is on Ubuntu. bootstrap.sh
-# runs it once, on a first install, before mise installs anything; `update` runs it on purpose. A
-# normal converge never does (D-35).
-# Dispatches to the explicit per-platform script under tasks/platform/system-update-<platform>:
-#   macos  -> Homebrew update/upgrade + Apple softwareupdate (never restarts)
-#   debian -> apt-get update/full-upgrade + snap refresh
-#   arch   -> pacman -Syu --noconfirm
-# Usage: tasks/system-update [--dry-run]
 set -uo pipefail
 here=$(cd "$(dirname "$0")/.." && pwd)
 # shellcheck source=tasks/lib/platform.sh

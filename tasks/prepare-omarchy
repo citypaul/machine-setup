@@ -1,12 +1,4 @@
 #!/usr/bin/env bash
-# Missing mise primitive: [bootstrap.repos] has no --force-repos flag to replace a pre-existing
-# non-empty non-git directory (Omarchy ships LazyVim files in ~/.config/nvim, blocking NvChad clone).
-# Pre-existing Omarchy dotfiles are handled natively by `mise bootstrap --force-dotfiles`.
-#
-# Moves any colliding non-empty non-git declared repo into a timestamped backup under
-# ~/.local/state/machine-setup/omarchy-backup/. Subsequent converges see `.git` and do nothing.
-#
-# Usage: tasks/prepare-omarchy --checkout <dir> --envs <csv> [--dry-run]
 set -euo pipefail
 
 checkout='' envs='' dry_run=0
@@ -25,25 +17,31 @@ done
 log() { printf 'machine-setup: %s\n' "$*"; }
 backup_dir="${XDG_STATE_HOME:-$HOME/.local/state}/machine-setup/omarchy-backup/$(date -u '+%Y%m%dT%H%M%SZ')"
 
-repo_rels=$(
+list_declared_repo_paths() {
   printf '\n%s\n' "$envs" | tr ',' '\n' | while IFS= read -r e; do
     if [ -z "$e" ]; then f="$checkout/mise.toml"; else f="$checkout/mise/config.$e.toml"; fi
     [ -f "$f" ] || continue
     awk '/^\[bootstrap\.repos\]/{r=1; next} /^\[/{r=0} r && /^"~\/[^"]*"[[:space:]]*=/{sub(/^"~\//,""); sub(/".*/,""); print}' "$f"
   done | sort -u
-)
+}
 
-while IFS= read -r rel; do
-  [ -n "$rel" ] || continue
-  p="$HOME/$rel"
-  if [ -d "$p" ] && [ ! -L "$p" ] && [ ! -d "$p/.git" ] && [ -n "$(ls -A "$p" 2>/dev/null || true)" ]; then
-    if [ "$dry_run" = 1 ]; then
-      log "omarchy: dry run: would back up non-git directory $p to $backup_dir/$rel"
-    else
-      mkdir -p "$(dirname "$backup_dir/$rel")"
-      mv "$p" "$backup_dir/$rel"
-      log "omarchy: backed up pre-existing non-git $p to $backup_dir/$rel"
+backup_non_git_repos() {
+  local repo_rels rel p
+  repo_rels=$(list_declared_repo_paths)
+  while IFS= read -r rel; do
+    [ -n "$rel" ] || continue
+    p="$HOME/$rel"
+    if [ -d "$p" ] && [ ! -L "$p" ] && [ ! -d "$p/.git" ] && [ -n "$(ls -A "$p" 2>/dev/null || true)" ]; then
+      if [ "$dry_run" = 1 ]; then
+        log "omarchy: dry run: would back up non-git directory $p to $backup_dir/$rel"
+      else
+        mkdir -p "$(dirname "$backup_dir/$rel")"
+        mv "$p" "$backup_dir/$rel"
+        log "omarchy: backed up pre-existing non-git $p to $backup_dir/$rel"
+      fi
     fi
-  fi
-done <<<"$repo_rels"
+  done <<<"$repo_rels"
+}
+
+backup_non_git_repos
 exit 0

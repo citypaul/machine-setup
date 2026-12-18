@@ -1,12 +1,4 @@
 #!/usr/bin/env bash
-# Produce ~/.claude/settings.json by merging dotfiles/claude/settings.json into whatever is already there
-# (plan.md §4.7):
-#   - keys the repo file defines take the repo value; keys it does not define are kept as they are
-#   - hooks merge per event and matcher: existing hook commands (herdr's included) are kept and ours
-#     are added once, so repeated runs change nothing
-#   - the file is replaced atomically (temp file + rename); a malformed existing file aborts untouched
-#
-#   merge-claude-settings [--source <repo settings.json>] [--target <~/.claude/settings.json>]
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")/.." && pwd)
@@ -20,7 +12,6 @@ while [ $# -gt 0 ]; do
   esac
 done
 
-# jq may live in a Homebrew prefix that is not on a non-interactive PATH yet.
 export PATH="$PATH:/opt/homebrew/bin:/home/linuxbrew/.linuxbrew/bin"
 command -v jq >/dev/null 2>&1 || { echo "merge-claude-settings: jq is required" >&2; exit 1; }
 [ -f "$source" ] || { echo "merge-claude-settings: source $source not found" >&2; exit 1; }
@@ -39,8 +30,6 @@ tmp=$(mktemp "$(dirname "$target")/.settings.merge.XXXXXX")
 trap 'rm -f "$tmp"' EXIT
 
 jq --slurpfile ours "$source" '
-  # Add one matcher group to a list of groups: new matcher -> append; known matcher -> add only
-  # the hook commands that are not already present.
   def add_group(groups; g):
     (groups | map(.matcher // "") | index(g.matcher // "")) as $i
     | if $i == null then groups + [g]
