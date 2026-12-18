@@ -1,4 +1,2 @@
-# Conquer role, Arch-family Linux overlay: Tailscale from Arch's official [extra] repository.
-# Selected automatically next to `conquer-linux` on Arch-family Linux.
 [bootstrap.packages]
 "pacman:tailscale" = "latest"

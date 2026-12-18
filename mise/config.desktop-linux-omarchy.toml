@@ -1,6 +1,3 @@
-# Desktop role on Omarchy (ID=omarchy in /etc/os-release), selected automatically after
-# `desktop-linux-arch`. These GUI apps live in Omarchy's [omarchy] repository on both x86_64 and
-# aarch64 (including the 1Password desktop app on aarch64).
 [bootstrap.packages]
 "pacman:1password" = "latest"
 "pacman:1password-cli" = "latest"

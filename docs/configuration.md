@@ -47,6 +47,21 @@ list. For mise-owned casks, the task instead removes recorded app bundles and
 their Caskroom entries; it does not run Homebrew's zap cleanup. Unknown cask
 ownership is skipped.
 
+## Mac App Store IDs
+
+Numeric `mas` IDs declared in `mise/config.appstore.toml` (opt-in `appstore` role)
+and `remove_mas_base` in `mise.toml`:
+
+| ID | App | Where |
+|----|-----|-------|
+| `441258766` | Magnet | `mise/config.appstore.toml` |
+| `411643860` | DaisyDisk | `mise/config.appstore.toml` |
+| `1091189122` | Bear | `mise/config.appstore.toml` |
+| `1532419400` | MeetingBar | `mise/config.appstore.toml` |
+| `571213070` | DaVinci Resolve | `mise/config.appstore.toml` |
+| `1497506650` | Yubico Authenticator | `mise/config.appstore.toml` |
+| `457622435` | Yoink | `mise.toml` (`remove_mas_base`) |
+
 ## Dotfiles
 
 A dotfile group is a folder laid out like your home directory, the same shape

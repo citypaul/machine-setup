@@ -1,6 +1,3 @@
-# Desktop role on Linux (plan D7), shared across Linux families. Distro-family packages, repositories
-# and hooks live in mise/config.desktop-linux-debian.toml, mise/config.desktop-linux-arch.toml, and
-# mise/config.desktop-linux-omarchy.toml.
 [bootstrap.services.docker]
 state = "running"
 enabled = true
@@ -13,7 +10,6 @@ run = "tasks/flathub"
 description = "Put the current user in the docker group"
 run = "tasks/docker-group"
 
-# Alacritty's font size on Linux (looks like the Mac's 19); ~/.alacritty.toml imports it (ADR 0001 F-58).
 [dotfiles]
 "~/.config/alacritty/font-size.toml" = { content = """
 [font]

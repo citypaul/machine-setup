@@ -1,10 +1,7 @@
-# Personal profile: apps that never appear on a work machine (mac-dev-machine-setup/Brewfile.personal
-# plus Spotify, which Paul named as personal-only). Spotify is unconditional so CI and the VMs
-# exercise the personal/work switch; the rest arrive with the desktop role.
 [bootstrap.packages]
 "brew-cask:spotify" = { os = "macos" }
 "brew-cask:audacity" = { os = "macos", env = ["desktop"] }
-"brew-cask:brave-browser" = { os = "macos", env = ["desktop"] }   # work removes it, so it cannot be declared for all
+"brew-cask:brave-browser" = { os = "macos", env = ["desktop"] }
 "brew-cask:discord" = { os = "macos", env = ["desktop"] }
 "brew-cask:dropbox" = { os = "macos", env = ["desktop"] }
 "brew-cask:jellyfin" = { os = "macos", env = ["desktop"] }
@@ -14,5 +11,3 @@
 "brew-cask:calibre" = { os = "macos", env = ["desktop"] }
 "brew-cask:whatsapp" = { os = "macos", env = ["desktop"] }
 "brew:epubcheck" = { os = "macos" }
-# Linux family personal packages live in mise/config.personal-linux-debian.toml and
-# mise/config.personal-linux-arch.toml.

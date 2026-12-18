@@ -1,6 +1,3 @@
-# Arch-family Linux layer (Arch Linux, Omarchy, etc.), selected by bootstrap.sh right after the base
-# Linux layer. System packages come from pacman, plus Superlogical's [rex] repository (x86_64 and
-# aarch64), whose signing key and /etc/pacman.conf include are ensured by tasks/platform/rex-repo-arch.
 [bootstrap.files."/etc/pacman.d/rex.conf"]
 content = '''[rex]
 SigLevel = Required DatabaseRequired
@@ -25,10 +22,7 @@ pre-packages = ["mise run rex-repo-arch"]
 "pacman:ca-certificates" = "latest"
 "pacman:jq" = "latest"
 "pacman:tree" = "latest"
-# Provides `cmp` (used by tasks/fix-brew-certs); not preinstalled in minimal Arch containers.
 "pacman:diffutils" = "latest"
-# A C toolchain: rust (via mise) and some npm packages need a linker; macOS gets it from the CLT.
 "pacman:base-devel" = "latest"
-# Provides /usr/bin/pinentry-curses (used by dotfiles/gnupg/.gnupg/gpg-agent.conf.tera).
 "pacman:pinentry" = "latest"
 "pacman:rex" = "latest"

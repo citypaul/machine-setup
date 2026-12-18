@@ -1,13 +1,6 @@
-# Machine: personal-macbook, Paul's MacBook Pro (personal profile, desktop role), used for his own
-# work and for contract work. The machine file states the complete group list (ADR 0001 D-33). Tools
-# only a client needs belong here, not in a profile.
 [bootstrap]
 dotfile_groups = ["zsh", "rex", "ghostty", "mise", "git", "gnupg", "ssh", "bin", "tmux", "zellij", "herdr", "alacritty"]
 
-# This machine's Dock: the desktop role's list plus the personal apps that exist here (Spotify and
-# Brave come with the personal profile). Every app must exist when the Dock phase runs: Rex is a
-# base macOS cask, Slack is a desktop cask, and Talat is installed by the desktop role's
-# post-dotfiles hook (D-38).
 [bootstrap.macos.dock]
 apps = [
   "/Applications/Slack.app",

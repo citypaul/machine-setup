@@ -1,12 +1,6 @@
-# Role: a machine with a GUI. Roles state the complete group list (lists replace).
-# On macOS this is the GUI inventory from mac-dev-machine-setup/Brewfile.gui and the fonts; App Store
-# apps are the separate `appstore` role (a Mac not signed in to the App Store would block here);
-# Linux desktop apps arrive in slice 8 (plan D7). Not selected in CI or on the test
-# VMs by default: the representative apps in mise/config.macos.toml cover the mechanism.
 [bootstrap]
 dotfile_groups = ["zsh", "rex", "ghostty", "mise", "git", "gnupg", "ssh", "bin", "tmux", "zellij", "herdr", "alacritty"]
 
-# The theme collection ~/.alacritty.toml imports (themes/night_owl.toml); cloned once, never reset.
 [bootstrap.repos]
 "~/.config/alacritty/themes" = { url = "https://github.com/alacritty/alacritty-theme.git" }
 
@@ -19,7 +13,7 @@ dotfile_groups = ["zsh", "rex", "ghostty", "mise", "git", "gnupg", "ssh", "bin",
 "brew-cask:chatgpt" = { os = "macos" }
 "brew-cask:claude" = { os = "macos" }
 "brew-cask:codex" = { os = "macos" }
-"brew-cask:grok-build-app" = { os = "macos" }   # Homebrew renamed the cursor cask to grok-build-app
+"brew-cask:grok-build-app" = { os = "macos" }
 "brew-cask:steipete/tap/codexbar" = { os = "macos" }
 "brew-cask:deskpad" = { os = "macos" }
 "brew-cask:docker-desktop" = { os = "macos" }
@@ -33,7 +27,7 @@ dotfile_groups = ["zsh", "rex", "ghostty", "mise", "git", "gnupg", "ssh", "bin",
 "brew-cask:knockknock" = { os = "macos" }
 "brew-cask:loopback" = { os = "macos" }
 "brew-cask:maccy" = { os = "macos" }
-"brew:ghostscript" = { os = "macos" }   # the mactex cask depends on it; declared so check-machine does not call it installed by hand
+"brew:ghostscript" = { os = "macos" }
 "brew-cask:mactex" = { os = "macos" }
 "brew-cask:meetingbar" = { os = "macos" }
 "brew-cask:obsidian" = { os = "macos" }
@@ -46,17 +40,15 @@ dotfile_groups = ["zsh", "rex", "ghostty", "mise", "git", "gnupg", "ssh", "bin",
 "brew-cask:responsively" = { os = "macos" }
 "brew-cask:sourcetree" = { os = "macos" }
 "brew-cask:shortcat" = { os = "macos" }
-"brew-cask:slack" = { os = "macos" }       # a cask, not the App Store app: no sign-in needed, and it exists for the Dock (D-38)
+"brew-cask:slack" = { os = "macos" }
 "brew-cask:stats" = { os = "macos" }
 "brew-cask:tableplus" = { os = "macos" }
-"brew-cask:todoist-app" = { os = "macos" }   # on Linux it is a Flatpak (mise/config.desktop-linux.toml)
+"brew-cask:todoist-app" = { os = "macos" }
 "brew-cask:vlc" = { os = "macos" }
 "brew-cask:vorssaint" = { os = "macos" }
 "brew-cask:waves-central" = { os = "macos" }
 "brew-cask:zed" = { os = "macos" }
 "brew-cask:zoom" = { os = "macos" }
-# Added 2026-11-22 (D-43): apps Paul installed by hand and uses for work, recording gear included.
-# tailscale-app is here as well as in the conquer role: every desktop Mac has it.
 "brew-cask:camo-studio" = { os = "macos" }
 "brew-cask:elgato-control-center" = { os = "macos" }
 "brew-cask:focusrite-control-2" = { os = "macos" }
@@ -71,7 +63,6 @@ dotfile_groups = ["zsh", "rex", "ghostty", "mise", "git", "gnupg", "ssh", "bin",
 "brew-cask:syncthing-app" = { os = "macos" }
 "brew-cask:tailscale-app" = { os = "macos" }
 "brew-cask:xcodes-app" = { os = "macos" }
-# Fonts (mac-dev-machine-setup/ansible/tasks/fonts.yaml); mise pours font casks on Linux too.
 "brew-cask:font-fira-code" = "latest"
 "brew-cask:font-geist" = "latest"
 "brew-cask:font-hack-nerd-font" = "latest"
@@ -79,7 +70,7 @@ dotfile_groups = ["zsh", "rex", "ghostty", "mise", "git", "gnupg", "ssh", "bin",
 "brew-cask:font-iosevka-nerd-font" = "latest"
 "brew-cask:font-jetbrains-mono" = "latest"
 "brew-cask:font-monaspace" = "latest"
-"brew-cask:font-monaspice-nerd-font" = "latest"   # Nerd Fonts ships Monaspace as Monaspice
+"brew-cask:font-monaspice-nerd-font" = "latest"
 "brew-cask:font-meslo-for-powerline" = "latest"
 "brew-cask:font-meslo-lg-nerd-font" = "latest"
 "brew-cask:font-monocraft" = "latest"

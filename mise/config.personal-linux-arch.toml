@@ -1,4 +1,2 @@
-# Personal profile on Arch-family Linux, selected automatically next to `personal`.
 [bootstrap.packages]
-# Stand-in for the personal Linux package set (mirrors personal-linux-debian).
 "pacman:cmatrix" = "latest"
