@@ -1,11 +1,3 @@
-# Linux layer (selected automatically by auto_env). Distro-family system packages live in
-# mise/config.linux-debian.toml (apt) and mise/config.linux-arch.toml (pacman), selected by
-# bootstrap.sh; CLI tools come from Homebrew bottles poured by mise into /home/linuxbrew/.linuxbrew
-# (plan D4, declared in mise.toml).
-
-# Login shell: zsh, so ssh and cron get .zshenv/.zprofile (plan.md §4.5). Done by tasks/login-shell
-# (post-dotfiles hook below) rather than [bootstrap.user], whose unprivileged chsh needs a password.
-
 [tasks.session-path]
 description = "Push mise's PATH into the running systemd user session for GUI apps"
 run = "tasks/session-path"

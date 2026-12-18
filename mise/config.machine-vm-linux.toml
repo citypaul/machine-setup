@@ -1,7 +1,3 @@
-# Machine vm, Linux only (selected automatically next to machine-vm, ADR 0001 D-14). The VMPal test VM's
-# virtual GPU offers OpenGL 4.1 and Ghostty needs 4.3, so Ghostty closed its window at once (F-50).
-# A user launcher entry, which overrides the system one by name, starts it with Mesa's software
-# renderer (OpenGL 4.5). Real hardware keeps the system entry and the GPU.
 [dotfiles]
 "~/.local/share/applications/com.mitchellh.ghostty.desktop" = { content = """
 [Desktop Entry]

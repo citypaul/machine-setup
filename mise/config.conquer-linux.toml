@@ -1,6 +1,3 @@
-# Conquer role, Linux overlay (shared across Linux families). Distro-family packages live in
-# mise/config.conquer-linux-debian.toml (Tailscale apt repo) and mise/config.conquer-linux-arch.toml
-# (pacman). Selected automatically with the conquer role on Linux (ADR 0001 D-14).
 [bootstrap.services.tailscaled]
 state = "running"
 enabled = true

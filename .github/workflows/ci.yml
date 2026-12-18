@@ -1,7 +1,5 @@
 name: ci
 
-# One run per pull request or branch: a new push replaces the queued run instead of adding to the
-# macOS runner queue (47 stale runs were waiting on 2026-10-06).
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
@@ -11,9 +9,6 @@ on:
     branches: [main]
   pull_request:
 
-# Runners prove the mechanisms with the base inventory plus the Conquer role (macOS only: the Linux job
-# runs in a container without systemd, where the role's service cannot run, F-43); the desktop role
-# (fifty casks and MacTeX on a Mac) is evidence from the test VMs (ADR 0001 D-32).
 env:
   MACHINE_SETUP_TEST_ROLES: conquer
   MACHINE_SETUP_TEST_MACHINE: ci
@@ -25,7 +20,6 @@ jobs:
     timeout-minutes: 45
     container: ubuntu:24.04
     steps:
-      # Only the test harness is pre-installed; bootstrap.sh must bring its own prerequisites.
       - run: apt-get update && apt-get install -y --no-install-recommends bats jq
       - uses: actions/checkout@v7
       - run: MACHINE_SETUP_ALLOW_MUTATION=1 test/run.sh
@@ -35,8 +29,6 @@ jobs:
     timeout-minutes: 45
     container: archlinux:base
     steps:
-      # Only the test harness is pre-installed (keyring refresh + full sync avoids Arch partial-upgrade
-      # and stale-PGP failures in container snapshots); git stays absent so bootstrap.sh brings its prereqs.
       - run: |
           pacman-key --init
           pacman-key --populate archlinux
@@ -48,9 +40,6 @@ jobs:
     name: macos-15 runner (Homebrew present)
     runs-on: macos-15
     timeout-minutes: 60
-    # A first install updates the system's own packages (ADR 0001 D-40). On a hosted runner that is
-    # every preinstalled Homebrew package and Apple's updates, which proves nothing about this repo
-    # and would outlast the job; the Linux container runs it for real, and the test VMs do on macOS.
     env:
       MACHINE_SETUP_SKIP_SYSTEM_UPDATE: 1
     steps:
