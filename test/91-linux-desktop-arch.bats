@@ -1,7 +1,4 @@
 #!/usr/bin/env bats
-# Arch-family Linux desktop packages: native pacman packages from Arch's [extra] repository
-# (Firefox, Alacritty, Ghostty, Obsidian) and, on Omarchy, GUI apps from [omarchy] (1Password,
-# 1Password CLI, VS Code, Cursor, Brave).
 load helpers
 
 setup() {

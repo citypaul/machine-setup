@@ -1,6 +1,4 @@
 #!/usr/bin/env bats
-# Gate 6: ~/.claude/settings.json is produced by an atomic semantic merge that preserves keys and
-# hooks we do not own (herdr's SessionStart hook included). Pure: fresh HOME, no mise needed.
 load helpers
 
 setup() {

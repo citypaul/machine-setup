@@ -1,7 +1,4 @@
 #!/usr/bin/env bats
-# Gate 8 and the slice 3 runtime contract (plan.md §4.5): mise-managed runtimes resolve on every launch
-# path, from the home directory and not only inside the checkout; nvm is retired; version files switch
-# node; CLIs that used to pull Homebrew's node come from the npm backend. Runs after 10-bootstrap.bats.
 load helpers
 
 setup() {
@@ -68,7 +65,6 @@ shims="$HOME/.local/share/mise/shims"
 }
 
 @test "the login shell is zsh, so ssh and cron shells read .zshenv and .zprofile" {
-  # Run the task here too so its output is visible on failure (bats hides it inside bootstrap).
   run stdio_only bash -c "cd '$REPO_ROOT' && '$HOME/.local/bin/mise' run login-shell"
   [ "$status" -eq 0 ]
   local user shell; user=$(id -un)
@@ -88,7 +84,6 @@ shims="$HOME/.local/share/mise/shims"
 @test "mise-poured TLS clients in the Homebrew prefix can verify certificates" {
   local prefix
   if is_macos; then prefix=/opt/homebrew; else prefix=/home/linuxbrew/.linuxbrew; fi
-  # curl is keg-only on macOS (provided by the OS), so probe wget there; both link brewed OpenSSL.
   if [ -x "$prefix/bin/curl" ]; then
     run "$prefix/bin/curl" -fsS -o /dev/null -w '%{http_code}' https://github.com
     [ "$status" -eq 0 ] && [ "$output" = "200" ]
@@ -109,7 +104,6 @@ shims="$HOME/.local/share/mise/shims"
   [[ "$output" == *v26.* ]] || false
 }
 
-# Start an ssh server that accepts this user's own key. Dispatches per platform; best effort.
 arrange_sshd_debian() {
   command -v sshd >/dev/null 2>&1 || DEBIAN_FRONTEND=noninteractive as_root apt-get install -y -qq openssh-server >/dev/null 2>&1 || return 1
   as_root ssh-keygen -A >/dev/null 2>&1 || true
@@ -152,7 +146,6 @@ arrange_sshd() {
     [ -f "$HOME/.config/environment.d/mise.conf" ]
     grep -q 'mise/shims' "$HOME/.config/environment.d/mise.conf"
     systemctl --user show-environment >/dev/null 2>&1 || skip "no user systemd session here (container)"
-    # environment.d applies at the next login; the session-path hook covers the running session.
     run systemctl --user show-environment
     [[ "$output" == *"mise/shims"* ]] || false
   fi
@@ -163,7 +156,6 @@ arrange_sshd() {
   [ "$status" -eq 0 ]
   if [[ "$output" == *"unsupported here"* ]]; then skip "no Chrome for Testing build for this platform"; fi
   [[ "$output" != *"warning:"* ]] || false
-  # agent-browser names its own cache; the observable contract is that a second run finds the browser.
   run stdio_only bash -c "cd '$REPO_ROOT' && '$HOME/.local/bin/mise' run install-browsers"
   [ "$status" -eq 0 ]
   [[ "$output" == *"already"* ]] || false

@@ -1,7 +1,4 @@
 #!/usr/bin/env bats
-# Gate 4: locked 1Password handling. A fake `op` stands in for the 1Password CLI. Non-mutating
-# (fresh HOME, private checkout copy). The mechanism has no production consumer since D6 chose OIDC
-# for Conquer; the copy under test declares one so the behaviour stays proven.
 load helpers
 
 setup() {
@@ -9,7 +6,6 @@ setup() {
   fresh_home
   CO="$BATS_TEST_TMPDIR/checkout"
   copy_checkout "$CO"
-  # Declare conquer as needing 1Password in this copy only; the real list is empty since D6 (OIDC).
   sed -i.bak 's/^secret_envs = ""$/secret_envs = "conquer"/' "$CO/mise.toml" && rm -f "$CO/mise.toml.bak"
   grep -q '^secret_envs = "conquer"$' "$CO/mise.toml"
 }
@@ -33,7 +29,6 @@ conquer_envs() { if is_macos; then echo "conquer,conquer-macos"; else echo "conq
   [ "$status" -eq 0 ]
   [ "$(env_list_of "$CO")" = "$(personal_prefix),$(conquer_envs),machine-personal-macbook" ]
 }
-
 
 @test "with no secret-bearing envs declared, a locked 1Password changes nothing" {
   with_op locked

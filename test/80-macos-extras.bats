@@ -1,7 +1,4 @@
 #!/usr/bin/env bats
-# Slice 7: macOS extras. Finder, keyboard and panel preferences are declared and applied by mise;
-# the desktop role pins the Dock, installs the iTerm2 profile, the Alacritty theme and Talat. Runs
-# after 10-bootstrap.bats (and 60-conquer.bats, which adds the desktop role on the test machines).
 load helpers
 
 setup() {
@@ -38,7 +35,7 @@ has_desktop_role() { grep -q '^roles = ".*desktop' "$REPO_ROOT/mise.local.toml";
 
 @test "the desktop role installs the iTerm2 dynamic profile and the Alacritty theme the config imports" {
   has_desktop_role || skip "desktop role not selected on this machine"
-  run zsh -lc 'jq empty "$HOME/Library/Application Support/iTerm2/DynamicProfiles/machine-setup.json"'   # plutil -lint reads plists, not JSON
+  run zsh -lc 'jq empty "$HOME/Library/Application Support/iTerm2/DynamicProfiles/machine-setup.json"'
   [ "$status" -eq 0 ]
   [ "$(file_mode "$HOME/Library/Application Support/iTerm2/DynamicProfiles/machine-setup.json")" = "644" ]
   [ -f "$HOME/.config/alacritty/themes/themes/night_owl.toml" ]

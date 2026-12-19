@@ -1,6 +1,4 @@
 #!/usr/bin/env bats
-# Drift repair: deleting a managed file or a declared package is reported by status and repaired
-# by the next converge without upgrading anything. Runs after 10-bootstrap.bats.
 load helpers
 
 setup() {

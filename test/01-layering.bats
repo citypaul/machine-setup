@@ -1,7 +1,4 @@
 #!/usr/bin/env bats
-# Gates 2 and 3: dotfile-group composition across env files and machine-file discovery.
-# Also: personal-only apps never appear in a work selection; removal lists compose across layers.
-# Non-mutating: reads the effective configuration with a fresh HOME.
 load helpers
 
 setup() {
@@ -13,12 +10,10 @@ setup() {
   select_envs "$CO" personal desktop personal-macbook >/dev/null
 }
 
-# Group roots deployed for an env selection, as space-separated basenames.
 groups_for() {
   (cd "$CO" && mise -E "$1" dot status --json 2>/dev/null | jq -r '.files[] | select(.mode == "symlink-each") | .source | split("/") | last' | sort | tr '\n' ' ' | sed 's/ $//')
 }
 
-# Every package name the effective configuration declares for an env selection.
 packages_for() {
   (cd "$CO" && mise -E "$1" bootstrap packages status --json 2>/dev/null | jq -r '.. | objects | select(has("package")) | .package' | sort -u)
 }
@@ -57,7 +52,6 @@ packages_for() {
     [[ " $groups " == *" zsh "* ]] || { echo "$env -> '$groups'"; return 1; }
     [[ " $groups " == *" bin "* ]] || { echo "$env has no bin group: '$groups'"; return 1; }
   done
-  # A role states the full list too (lists replace), so the desktop role without a machine file has it.
   [[ " $(groups_for personal,desktop) " == *" bin "* ]] || false
   [[ " $(groups_for work) " == *" bin "* ]] || false
 }
@@ -85,7 +79,6 @@ packages_for() {
   [[ "$output" != *"spotify"* ]] || false
 }
 
-# Package keys declared in one layer file, e.g. brew-cask:spotify, apt:cmatrix, pacman:cmatrix.
 declared_in() { sed -n -E 's/^"((brew|brew-cask|apt|pacman|mas):[^"]+)".*/\1/p' "$CO/$1"; }
 name_of() { printf '%s' "$1" | cut -d: -f2-; }
 removal_plan_for() { (cd "$CO" && mise -E "$1" run remove-packages --dry-run 2>/dev/null); }
@@ -144,7 +137,6 @@ removal_plan_for() { (cd "$CO" && mise -E "$1" run remove-packages --dry-run 2>/
   for want in code cursor firefox brave-browser alacritty docker-ce docker-compose-plugin flatpak 1password-cli md.obsidian.Obsidian; do
     grep -qx "$want" <<<"$pk" || { echo "missing $want"; return 1; }
   done
-  # 1Password's desktop app exists for x86_64 only; its arm64 repository ships the CLI alone.
   if [ "$(uname -m)" = x86_64 ]; then grep -qx 1password <<<"$pk"; else ! grep -qx 1password <<<"$pk"; fi
   pk=$(packages_for work,desktop,desktop-linux,desktop-linux-debian)
   grep -qx code <<<"$pk"
@@ -168,7 +160,6 @@ removal_plan_for() { (cd "$CO" && mise -E "$1" run remove-packages --dry-run 2>/
 }
 
 @test "Todoist's desktop app comes with the desktop role on both profiles: the cask on a Mac, the Flatpak on x86_64 Linux" {
-  # Doist builds for x86_64 Linux only: its snap, which the Flathub package repackages, has no arm64 build.
   local pk want= suffix=""
   if is_linux; then suffix=",desktop-linux,desktop-linux-$(linux_family)"; fi
   case "$(uname -s)/$(uname -m)" in Darwin/*) want=todoist-app ;; Linux/x86_64) want=com.todoist.Todoist ;; esac
@@ -193,7 +184,6 @@ removal_plan_for() { (cd "$CO" && mise -E "$1" run remove-packages --dry-run 2>/
 }
 
 @test "on the test VMs' Linux, Ghostty launches with software rendering; nowhere else is it overridden (F-50)" {
-  # The VM's virtual GPU offers OpenGL 4.1 and Ghostty needs 4.3, so it closed its window at once.
   local entry='~/.local/share/applications/com.mitchellh.ghostty.desktop'
   run bash -c "cd '$CO' && '$(mise_bin)' -E personal,desktop,desktop-linux,machine-vm,machine-vm-linux dot status --json"
   [ "$status" -eq 0 ]
@@ -206,10 +196,9 @@ removal_plan_for() { (cd "$CO" && mise -E "$1" run remove-packages --dry-run 2>/
 
 @test "Slack is a desktop-role cask, not an App Store app, so a Mac that is not signed in still gets it (D-38)" {
   grep -q '^"brew-cask:slack" = { os = "macos" }' "$CO/mise/config.desktop.toml"
-  ! grep -q '^"mas:803453959"' "$CO/mise/config.appstore.toml" || false   # Slack's App Store id
+  ! grep -q '^"mas:803453959"' "$CO/mise/config.appstore.toml" || false
 }
 
-# The Dock list a file declares, as comma-separated app names.
 dock_of() { sed -n '/^\[bootstrap.macos.dock\]/,/^\]/p' "$CO/$1" | sed -n 's|.*/\([^/]*\)\.app",.*|\1|p' | tr '\n' ','; }
 
 @test "the Dock leads with Slack, pins Rex before Alacritty, and pins Talat after FluidVoice (D-38)" {
@@ -226,7 +215,6 @@ dock_of() { sed -n '/^\[bootstrap.macos.dock\]/,/^\]/p' "$CO/$1" | sed -n 's|.*/
   grep -q 'Pin-Priority: -1' "$CO/mise/config.linux-debian.toml"
   grep -q '^"pacman:rex" = "latest"' "$CO/mise/config.linux-arch.toml"
   grep -q 'pkgs.superlogical.com/rex/arch/stable/\$arch' "$CO/mise/config.linux-arch.toml"
-  # Hooks replace per key across files (F-37): desktop-linux-arch must keep rex-repo-arch beside flathub.
   local base_hook desk_hook
   base_hook=$(sed -n '/^\[bootstrap.hooks\]/,/^$/p' "$CO/mise/config.linux-arch.toml" | grep '^pre-packages')
   desk_hook=$(sed -n '/^\[bootstrap.hooks\]/,/^$/p' "$CO/mise/config.desktop-linux-arch.toml" | grep '^pre-packages')
@@ -235,25 +223,20 @@ dock_of() { sed -n '/^\[bootstrap.macos.dock\]/,/^\]/p' "$CO/$1" | sed -n 's|.*/
 }
 
 @test "on a desktop Mac, Talat is installed in the post-dotfiles hook, before the Dock phase, and the login shell is still set (D-38)" {
-  # Hooks replace per key across files (F-37), so the overlay must restate the base's login-shell hook.
   local hook; hook=$(sed -n '/^\[bootstrap.hooks\]/,/^$/p' "$CO/mise/config.desktop-macos.toml" | grep '^post-dotfiles')
   [[ "$hook" == *'"mise run login-shell"'*'"mise run talat"'* ]] || false
-  grep -q '^post-dotfiles = "mise run login-shell"' "$CO/mise.toml"   # the base hook the overlay restates
+  grep -q '^post-dotfiles = "mise run login-shell"' "$CO/mise.toml"
 }
 
 @test "after macOS preferences and the Dock list are written, the Dock is restarted so it shows them, as Finder is (F-63)" {
-  # The Dock reads its pinned apps only when it starts; without a restart a fresh install keeps showing Apple's set.
   local hook; hook=$(sed -n '/^\[bootstrap.hooks\]/,/^$/p' "$CO/mise/config.macos.toml" | grep '^post-defaults')
   [[ "$hook" == *'"chflags nohidden ~/Library"'* ]] || false
   [[ "$hook" == *'"killall Finder || true"'* ]] || false
   [[ "$hook" == *'"killall Dock || true"'* ]] || false
-  # Hooks replace per key across files (F-37): a second post-defaults elsewhere would drop these commands.
   [ "$(grep -l '^post-defaults' "$CO"/mise.toml "$CO"/mise/config.*.toml)" = "$CO/mise/config.macos.toml" ]
 }
 
 @test "Cursor's own package never adds a second apt source: the pre-packages hook answers its question first (D-39)" {
-  # Cursor's package would write cursor.sources with another key path beside the declared cursor.list,
-  # and apt refuses a repository configured twice with different Signed-By values.
   local hook; hook=$(sed -n '/^\[bootstrap.hooks\]/,/^$/p' "$CO/mise/config.desktop-linux-debian.toml" | grep '^pre-packages')
   [[ "$hook" == *'"mise run flathub"'* ]] || false
   [[ "$hook" == *'"mise run cursor-repo"'* ]] || false
@@ -262,8 +245,6 @@ dock_of() { sed -n '/^\[bootstrap.macos.dock\]/,/^\]/p' "$CO/$1" | sed -n 's|.*/
 }
 
 @test "every file a layer installs by relative path exists: mise resolves the path from the layer file's own folder" {
-  # Found after the layers moved into mise/ (D-45): `source = "files/x"` then meant mise/files/x, which
-  # does not exist, and a desktop Mac's converge stopped on the iTerm2 profile. CI selects no such layer.
   local f src bad=()
   for f in "$CO"/mise.toml "$CO"/mise/config.*.toml; do
     while IFS= read -r src; do

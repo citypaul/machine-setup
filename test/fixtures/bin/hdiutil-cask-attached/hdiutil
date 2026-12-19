@@ -1,7 +1,4 @@
 #!/bin/sh
-# Fake hdiutil: `info` lists a system image, a Homebrew download, and a cask image from mise's cache
-# that an interrupted install left attached (ADR 0001 F-54), plus an APFS one, which lists a second,
-# synthesized whole disk that is not the one to detach.
 [ "$1" = info ] || { echo "fake hdiutil: unexpected call: $*" >&2; exit 99; }
 cat <<'OUT'
 framework       : 671.100.1
