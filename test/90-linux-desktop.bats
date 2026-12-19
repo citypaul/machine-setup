@@ -1,7 +1,4 @@
 #!/usr/bin/env bats
-# Slice 8: shared Linux desktop invariants (plan D7), common to both Debian-family and Arch-family
-# Linux. Distro-specific package assertions live in 91-linux-desktop-debian.bats and
-# 91-linux-desktop-arch.bats. Runs after 60-conquer.bats, which adds the desktop role on the VMs.
 load helpers
 
 setup() {
@@ -13,19 +10,16 @@ setup() {
 }
 
 @test "Ghostty accepts its configuration: no error dialog when it opens (F-61)" {
-  # The theme was named `tokyonight`; the file is `TokyoNight`. A Mac's file system ignores case, so it
-  # only failed here, where Ghostty opened on a "Configuration Errors" dialog.
   run zsh -lc 'ghostty +validate-config'
   [ "$status" -eq 0 ] || { echo "$output"; return 1; }
 }
 
 @test "the terminals use the Linux font sizes, which look like the Mac's (Linux counts 96 dots per inch, macOS 72)" {
-  # Paul's first run by hand: the Mac sizes made the Ubuntu VM's terminals a third larger (ADR 0001 F-58).
   run zsh -lc 'ghostty +show-config'
   [ "$status" -eq 0 ]
   grep -q -x 'font-size = 13.5' <<<"$output"
   [ "$(sed -n 's/^size = //p' "$HOME/.config/alacritty/font-size.toml")" = 14 ]
-  ! grep -q -E '^[[:space:]]*size[[:space:]]*=' "$HOME/.alacritty.toml" || false   # the import must win
+  ! grep -q -E '^[[:space:]]*size[[:space:]]*=' "$HOME/.alacritty.toml" || false
 }
 
 @test "Docker Engine is installed, its daemon runs where systemd does, and the user is in the docker group" {
@@ -43,7 +37,7 @@ setup() {
   if [ "$(uname -m)" = x86_64 ]; then
     flatpak list --user --app --columns=application | grep -qx 'com.todoist.Todoist'
   else
-    ! flatpak list --user --app --columns=application | grep -qx 'com.todoist.Todoist' || false   # no arm64 build
+    ! flatpak list --user --app --columns=application | grep -qx 'com.todoist.Todoist' || false
   fi
 }
 

@@ -1,6 +1,4 @@
 #!/usr/bin/env bats
-# The declared inventory is well-formed and every Homebrew name is real. Read-only; needs the
-# network for the Homebrew API and skips cleanly without it.
 load helpers
 
 all_package_keys() { cat "$REPO_ROOT"/mise.toml "$REPO_ROOT"/mise/config.*.toml | sed -n -E 's/^"([a-z-]+:[^"]+)".*/\1/p' | sort -u; }
@@ -19,9 +17,8 @@ all_package_keys() { cat "$REPO_ROOT"/mise.toml "$REPO_ROOT"/mise/config.*.toml 
   local key kind name url bad=() n=0
   for key in $(all_package_keys | grep -E '^(brew|brew-cask):'); do
     kind=${key%%:*}; name=${key#*:}
-    case "$name" in */*/*) continue ;; esac   # tap-qualified names have no API entry
+    case "$name" in */*/*) continue ;; esac
     if [ "$kind" = brew ]; then url="https://formulae.brew.sh/api/formula/$name.json"; else url="https://formulae.brew.sh/api/cask/$name.json"; fi
-    # Retries: one dropped request among ~150 failed a CI run for a formula that exists (ollama, 2026-10-07).
     curl -fsI --max-time 15 --retry 3 --retry-delay 2 --retry-all-errors "$url" >/dev/null 2>&1 || bad+=("$key")
     n=$((n + 1))
   done

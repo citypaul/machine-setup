@@ -1,9 +1,4 @@
 #!/usr/bin/env bats
-# The Herdr desktop app (herdr.dev), beside the herdr CLI from Homebrew. tasks/herdr-app installs it
-# once with the desktop role, from the release feed the app updates itself from, and refuses a
-# download whose checksum or (on macOS) Developer ID signature is wrong. Pure: fresh HOME, and a
-# release feed on disk through HERDR_RELEASES_URL, the override the vendor's own installer reads,
-# fetched by a stand-in curl (CI's clean container has none until bootstrap installs it).
 load helpers
 
 setup() {
@@ -22,9 +17,6 @@ setup() {
 
 sha256_of() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1; else shasum -a 256 "$1" | cut -d' ' -f1; fi; }
 
-# Publish a release to the fake feed, laid out the way releases.herdr.dev lays out its tarballs:
-# herdr-app/ (the program and its icon) on Linux, Herdr.app on macOS. Optional: a sha256 to publish
-# instead of the real one.
 publish_release() {
   local stage="$BATS_TEST_TMPDIR/stage" sum
   mkdir -p "$stage"

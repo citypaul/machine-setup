@@ -1,8 +1,4 @@
 #!/usr/bin/env bats
-# Slice 6: identity (plan.md §4.6). Git identity rendered per profile from a template, a global
-# gitignore, GPG configuration with the right pinentry per OS and the public keys imported, the
-# YubiKey-aware signing wrapper, and an ssh config that uses the 1Password agent on every machine (D-21).
-# Runs after 10-bootstrap.bats.
 load helpers
 
 setup() {
@@ -11,7 +7,7 @@ setup() {
   cd "$HOME"
 }
 
-mise_run() { (cd "$REPO_ROOT" && stdio_only "$HOME/.local/bin/mise" "$@"); }   # see stdio_only in helpers.bash
+mise_run() { (cd "$REPO_ROOT" && stdio_only "$HOME/.local/bin/mise" "$@"); }
 current_profile() { sed -n 's/^profile = "\(.*\)"$/\1/p' "$REPO_ROOT/mise.local.toml"; }
 
 @test "git identity is rendered for the personal profile and includes a local override file" {
@@ -66,7 +62,6 @@ current_profile() { sed -n 's/^profile = "\(.*\)"$/\1/p' "$REPO_ROOT/mise.local.
   else
     grep -q 'IdentityAgent ~/.1password/agent.sock' "$HOME/.ssh/config"
   fi
-  # -F names the file: ssh reads the passwd home, which in the CI container is not $HOME (ADR 0001 harness notes).
   run ssh -G -F "$HOME/.ssh/config" localhost
   [ "$status" -eq 0 ]
   [[ "$output" == *"identityagent"* ]] || false

@@ -1,3 +1,2 @@
 #!/bin/sh
-# Fake gpg for check-machine's safe tests: a smartcard is inserted, so a real agent or card is never touched.
 exit 0

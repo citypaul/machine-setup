@@ -1,12 +1,6 @@
 #!/usr/bin/env bats
-# `machine-setup`: this checkout's everyday commands from any directory (ADR 0001 D-48). The bin
-# dotfile group links it into ~/.local/bin on every machine, so it finds the checkout through its own
-# link. Safe: the checkout is a private clone of a private "origin", and bootstrap.sh and mise are
-# stand-ins that log how they were called and from where. Numbered after 10-bootstrap although it
-# changes nothing on the machine: it needs git, which a clean Linux machine has only once bootstrap
-# has run, and there /bin/sh is dash, the shell this command most needs testing under.
 load helpers
-bats_require_minimum_version 1.5.0   # run --separate-stderr
+bats_require_minimum_version 1.5.0
 
 setup() {
   require_git
@@ -25,14 +19,12 @@ setup() {
   export MISE_BIN="$BATS_TEST_TMPDIR/mise"
   printf '#!/bin/sh\necho "mise $* (in $PWD)" >> "$CALL_LOG"\n' > "$MISE_BIN"
   chmod +x "$MISE_BIN"
-  # Linked the way mise's symlink-each mode links it, then run from somewhere else.
   mkdir -p "$HOME/.local/bin" "$BATS_TEST_TMPDIR/elsewhere"
   ln -s "$CO/dotfiles/bin/.local/bin/machine-setup" "$HOME/.local/bin/machine-setup"
   cd "$BATS_TEST_TMPDIR/elsewhere"
   CLI="$HOME/.local/bin/machine-setup"
 }
 origin_git() { git -C "$ORIGIN" -c user.name=test -c user.email=test@example.invalid "$@"; }
-# A new commit on origin's main: the change a self-update fetches.
 publish() { echo "$1" >> "$ORIGIN/README.md"; origin_git commit -q -a -m "$1"; }
 head_of() { git -C "$1" rev-parse HEAD; }
 
@@ -65,7 +57,7 @@ head_of() { git -C "$1" rev-parse HEAD; }
   [ "$(head_of "$CO")" = "$(head_of "$ORIGIN")" ]
   [[ "$output" == *"a newer machine-setup"* ]] || false
   [[ "$output" == *"machine-setup converge"* ]] || false
-  [ ! -e "$CALL_LOG" ]   # it updates the command only: nothing on the computer is converged or upgraded
+  [ ! -e "$CALL_LOG" ]
 }
 
 @test "self-update --dry-run lists what would arrive and leaves the checkout as it is" {
@@ -103,7 +95,7 @@ head_of() { git -C "$1" rev-parse HEAD; }
 
 @test "no command, --help and help list the commands and exit codes on stdout" {
   for args in "" "--help" "help"; do
-    # shellcheck disable=SC2086  # no argument at all is one of the cases
+    # shellcheck disable=SC2086
     run "$CLI" $args
     [ "$status" -eq 0 ]
     [[ "$output" == *"update"*"self-update"*"check"*"converge"*"Exit codes"* ]] || false

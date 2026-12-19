@@ -1,6 +1,4 @@
 #!/usr/bin/env perl
-# Fake op whose `whoami` records every descriptor above 2 it inherited (the real CLI starts a daemon
-# that keeps them open), then reports "not signed in".
 use strict; use warnings; use POSIX ();
 my @open = grep { my $d = POSIX::dup($_); defined $d and POSIX::close($d) == 0 } 3 .. 1023;
 open(my $probe, '>', $ENV{FD_PROBE}) or die "fd-probe: $!\n";

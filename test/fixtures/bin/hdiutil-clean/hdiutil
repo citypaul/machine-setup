@@ -1,5 +1,4 @@
 #!/bin/sh
-# Fake hdiutil: `info` lists a system image and a Homebrew download, neither from mise's cask cache.
 [ "$1" = info ] || { echo "fake hdiutil: unexpected call: $*" >&2; exit 99; }
 cat <<'OUT'
 framework       : 671.100.1

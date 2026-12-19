@@ -1,20 +1,12 @@
 #!/usr/bin/env bats
-# Slice 4: the Conquer role installs the Tailscale client and joins the Headscale network by OIDC
-# browser login (plan D6). The join itself needs a person in a browser, so the automated evidence
-# is: client installed and its daemon running, the join task prints the login URL (or says it is
-# already connected), and it never stores a key. Runs after 10-bootstrap.bats with the role added.
 load helpers
 
 setup() {
   require_mutation
   [ -x "$HOME/.local/bin/mise" ] || skip "bootstrap has not run on this machine"
-  # The role declares the tailscaled service, which can never run without systemd (the CI container):
-  # taking the role there would leave the machine permanently unconverged. The Ubuntu VM covers it.
   if [ "$(uname -s)" = Linux ] && [ ! -d /run/systemd/system ]; then skip "no systemd here: the Conquer role needs its service (F-43)"; fi
 }
 
-# The roles the test machines take from here on: the VMs add desktop too (80/90 need it); CI sets
-# MACHINE_SETUP_TEST_ROLES=conquer because the desktop set is VM evidence (ADR 0001 D-32).
 test_roles="${MACHINE_SETUP_TEST_ROLES:-desktop,conquer}"
 
 @test "adding the conquer role converges and installs the Tailscale client" {
@@ -22,8 +14,6 @@ test_roles="${MACHINE_SETUP_TEST_ROLES:-desktop,conquer}"
   [ "$status" -eq 0 ]
   [[ "$output" == *",conquer,"* ]] || false
   if is_macos; then
-    # The app's CLI blocks on every command, `version` included, until the app has been opened once
-    # and its VPN configuration approved (ADR 0001 F-38); read the installed version from the bundle.
     [ -n "$(defaults read /Applications/Tailscale.app/Contents/Info CFBundleShortVersionString)" ]
   else
     run stdio_only zsh -lc 'tailscale version'

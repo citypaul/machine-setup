@@ -1,6 +1,4 @@
 #!/usr/bin/env bats
-# tasks/remove-packages: safe no-op on Linux hosts without dpkg (e.g. Arch Linux, where pacman
-# removals are declared natively via `state = "absent"` in mise/config.work-linux-arch.toml).
 load helpers
 
 setup() {
