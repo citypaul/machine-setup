@@ -1,6 +1,3 @@
-# Rendered by machine-setup from git/gitconfig.tera (plan.md §4.6). The email is the base var or this
-# machine's `bootstrap.sh --git-email` override; machine-local additions (signing key from gpg-setup)
-# live in ~/.gitconfig.local.
 [user]
 	name = {{ vars.git_name }}
 	email = {{ vars.git_email }}

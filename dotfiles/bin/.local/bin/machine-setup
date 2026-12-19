@@ -1,13 +1,4 @@
 #!/bin/sh
-# machine-setup: this checkout's everyday commands, from any directory (ADR 0001 D-48).
-#
-# mise finds the repo's tasks only from inside the checkout, and `mise -C` does not load this
-# machine's layers (F-07), so each command runs from the checkout itself. The bin dotfile group links
-# this file into ~/.local/bin on every machine, so its real path is inside the checkout: nothing is
-# configured, and updating the checkout updates this command.
-#
-# What a command prints is the output of the task it runs. Messages of this command's own go to
-# stderr; only --version, help and self-update's list of commits are written to stdout.
 set -eu
 
 usage() {
@@ -39,18 +30,22 @@ Exit codes:
   2  unknown command or flag
 USAGE
 }
+
 fail() { echo "machine-setup: error: $1" >&2; [ -z "${2:-}" ] || echo "machine-setup: $2" >&2; exit "${3:-1}"; }
 say() { echo "machine-setup: $*" >&2; }
 
-# The whole command is one function, read to its end before anything runs: self-update rewrites this
-# file, and a shell reads a script as it goes.
-main() {
-  self=$0
+resolve_checkout_dir() {
+  self=$1
   while [ -L "$self" ]; do
     link=$(readlink "$self")
     case "$link" in /*) self=$link ;; *) self=$(dirname "$self")/$link ;; esac
   done
-  checkout=$(cd "$(dirname "$self")/../../../.." && pwd -P)   # dotfiles/bin/.local/bin -> the checkout
+  script_dir=$(dirname "$self")
+  cd "$script_dir/../../../.." && pwd -P
+}
+
+main() {
+  checkout=$(resolve_checkout_dir "$0")
   mise=${MISE_BIN:-$HOME/.local/bin/mise}
 
   cmd=${1:-help}
