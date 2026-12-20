@@ -1,6 +1,4 @@
 #!/usr/bin/env bats
-# Debian-family Linux desktop packages (plan D7, ADR 0001 D-30, D-31, D-39): vendors' apt
-# repositories, Alacritty from Ubuntu, Ghostty from ghostty-ubuntu builds, and Flatpak Obsidian.
 load helpers
 
 setup() {
@@ -21,7 +19,7 @@ setup() {
     run zsh -lc 'command -v 1password'
     [ "$status" -eq 0 ]
   else
-    ! dpkg -s 1password >/dev/null 2>&1 || false   # no arm64 build of the desktop app (D-30)
+    ! dpkg -s 1password >/dev/null 2>&1 || false
   fi
 }
 
@@ -30,7 +28,7 @@ setup() {
   [ "$status" -eq 0 ]
   apt-cache policy cursor | grep -q 'downloads.cursor.com'
   [ -f /etc/apt/sources.list.d/cursor.list ]
-  [ ! -e /etc/apt/sources.list.d/cursor.sources ]   # the package's own source would conflict with the declared one
+  [ ! -e /etc/apt/sources.list.d/cursor.sources ]
   dpkg -s firefox >/dev/null 2>&1
   run as_root apt-get update
   [ "$status" -eq 0 ]

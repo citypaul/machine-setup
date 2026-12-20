@@ -1,6 +1,4 @@
 #!/usr/bin/env bats
-# Rex setup tasks: tasks/platform/rex-repo-arch (Arch pacman repo + key trust) and tasks/rex-server
-# (Linux systemd user service). Non-mutating: PATH is isolated with stubs and fake sudo.
 load helpers
 
 setup() {
@@ -35,8 +33,6 @@ EOF'
   mkdir -p "$(dirname "$rconf")"
   printf '[rex]\nSigLevel = Required DatabaseRequired\nServer = https://pkgs.superlogical.com/rex/arch/stable/$arch\n' > "$rconf"
 
-  # First run (missing trustdb, repo conf already written by mise pre-packages files): initializes
-  # keyring, adds key, lsigns primary key, appends Include, syncs.
   run bash "$REPO_ROOT/tasks/platform/rex-repo-arch" \
     --key "$REPO_ROOT/files/rex.asc" --pacman-conf "$pconf" --repo-conf "$rconf" --trustdb "$trustdb"
   [ "$status" -eq 0 ]
@@ -48,7 +44,6 @@ EOF'
   grep -q -x "Include = $rconf" "$pconf"
   grep -q -x 'pacman -Sy --noconfirm' "$CALLS"
 
-  # Second run (trustdb and Include already present): skips --init and does not duplicate Include.
   : > "$CALLS"
   : > "$trustdb"
   run bash "$REPO_ROOT/tasks/platform/rex-repo-arch" \

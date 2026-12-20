@@ -1,7 +1,4 @@
 #!/usr/bin/env bats
-# Slice 5: AI tooling (plan.md §4.7). The public skills installer runs pinned to a reviewed release,
-# herdr's agent integrations are installed, the CLIs come from the npm backend, and the settings
-# merge keeps herdr's hook on a real machine. Runs after 10-bootstrap.bats.
 load helpers
 
 setup() {
@@ -18,7 +15,6 @@ pinned_version() { sed -n -E 's/^claude_skills_version = "([^"]+)"$/\1/p' "$REPO
   [ -f "$HOME/.claude/CLAUDE.md" ]
   [ -d "$HOME/.claude/skills/tdd" ]
   [ -d "$HOME/.claude/skills/testing" ]
-  # Codex reads skills from ~/.agents/skills, where the installer's --agent codex puts them.
   [ -d "$HOME/.agents/skills/tdd" ]
   [ -d "$HOME/.agents/skills/testing" ]
   [ "$(cat "$HOME/.claude/.machine-setup-skills-version")" = "$v" ]
@@ -37,9 +33,6 @@ pinned_version() { sed -n -E 's/^claude_skills_version = "([^"]+)"$/\1/p' "$REPO
 }
 
 @test "every declared npm CLI starts and reports its version" {
-  # Resolving is not enough. Found on the Ubuntu VM: mise's npm installer skips install scripts it
-  # was not told to allow, claude-code's places its native binary, and `claude` only printed an
-  # error (ADR 0001 F-57).
   local cli out bad=()
   for cli in claude codex gemini task-master agent-browser pi td; do
     out=$(stdio_only zsh -lc "$cli --version" </dev/null 2>&1 | tail -1)
@@ -85,9 +78,6 @@ pinned_version() { sed -n -E 's/^claude_skills_version = "([^"]+)"$/\1/p' "$REPO
   [ "$output" = true ]
 }
 
-# Claude Code's own updater runs `npm install -g`, which puts a second copy in node's bin directory,
-# ahead of mise's on PATH; with npm's ignore-scripts set, that copy has no native binary and
-# `claude` stops starting (seen on the MacBook Pro, 2026-11-25).
 @test "claude runs from mise with self-updates disabled" {
   run "$HOME/.local/bin/mise" which claude
   [ "$status" -eq 0 ]

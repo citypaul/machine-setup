@@ -1,7 +1,4 @@
 #!/usr/bin/env bats
-# Claude Code profiles (citypaul/.dotfiles docs/claude-profiles.md): one config directory per profile,
-# opt-in. Non-mutating: sources the checkout's zsh profile in a fresh HOME with a stub `claude` that
-# prints the config directory it was given.
 load helpers
 
 setup() {
@@ -13,7 +10,6 @@ setup() {
   chmod +x "$STUB/claude"
 }
 
-# Run zsh code after sourcing the profile, with the stub first on PATH.
 profile_zsh() {
   env -u CLAUDE_CONFIG_DIR STUB="$STUB" zsh -fc 'path=("$STUB" $path); source "$1" 2>/dev/null; eval "$2"' zsh "$REPO_ROOT/dotfiles/zsh/.zsh_profile" "$1"
 }

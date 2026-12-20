@@ -1,22 +1,14 @@
 #!/usr/bin/env bats
-# Slice 9: `check-machine` (the checks mise does not make: selection, drift, login shell, 1Password, Conquer,
-# the GPG card, the skills pin) and `update` (upgrade on purpose, with the plan shown first). Safe:
-# a private copy of the checkout, a fresh HOME and the fake op and tailscale binaries.
 load helpers
 
 setup() {
   CO="$BATS_TEST_TMPDIR/checkout"
   copy_checkout "$CO"
   fresh_home
-  # Fakes first, always: these tests run anywhere, including a workstation with a real 1Password,
-  # YubiKey and Tailscale, and must never touch them.
   export PATH="$FIXTURES/bin/op-locked:$FIXTURES/bin/gpg-nocard:$PATH"
-  # `update` also updates the machine's own packages (D-40); only the tests about that step, with
-  # the task replaced by a logger, let it run.
   export MACHINE_SETUP_SKIP_SYSTEM_UPDATE=1
 }
 
-# check-machine and update need mise for every check after the first; CI installs it in 10-bootstrap.
 with_mise() { require_mise; export MISE_BIN; MISE_BIN=$(mise_bin); }
 
 @test "check-machine fails on a checkout with no saved selection and says to run bootstrap" {
@@ -76,8 +68,6 @@ with_mise() { require_mise; export MISE_BIN; MISE_BIN=$(mise_bin); }
 }
 
 @test "check-machine finds the signing key gpg-setup writes to ~/.gitconfig.local, which ~/.gitconfig includes" {
-  # Found adopting the Mac Studio: the key was only read from ~/.gitconfig itself, so a signing
-  # setup warned "git has no signing key".
   with_mise
   select_envs "$CO" personal - personal-macbook >/dev/null
   export PATH="$FIXTURES/bin/gpg-card:$PATH"
@@ -88,14 +78,10 @@ with_mise() { require_mise; export MISE_BIN; MISE_BIN=$(mise_bin); }
 }
 
 @test "check-machine warns about installed Homebrew packages that are neither declared nor listed as unmanaged" {
-  # A package installed by hand is on this machine and on no other: the next machine built from the
-  # repo would miss it. Declared packages (jq) and the unmanaged list stay quiet.
   with_mise
   select_envs "$CO" personal - personal-macbook >/dev/null
   export PATH="$FIXTURES/bin/brew-inventory:$PATH"
   sed -i.bak 's/^unmanaged_brew = .*/unmanaged_brew = "zzz-unmanaged"/' "$CO/mise.toml"
-  # A cask Homebrew renamed keeps its old name as a link to the new one (docker -> docker-desktop):
-  # the same app, listed twice, so the old name is not a package of its own.
   export FAKE_CASKROOM="$BATS_TEST_TMPDIR/caskroom"
   mkdir -p "$FAKE_CASKROOM/zzz-new-name" && ln -s zzz-new-name "$FAKE_CASKROOM/zzz-renamed"
   run "$CO/tasks/check-machine"
@@ -118,7 +104,6 @@ with_mise() { require_mise; export MISE_BIN; MISE_BIN=$(mise_bin); }
 
 @test "check-machine reports the Conquer state from tailscale only when the role is selected" {
   with_mise
-  # Without the role first: a re-run without --role keeps the saved roles, so the order matters.
   select_envs "$CO" personal - personal-macbook >/dev/null
   PATH="$FIXTURES/bin/tailscale-connected:$PATH" run "$CO/tasks/check-machine"
   [[ "$output" != *"Tailscale"* ]] || false
@@ -134,12 +119,11 @@ with_mise() { require_mise; export MISE_BIN; MISE_BIN=$(mise_bin); }
   select_envs "$CO" personal - personal-macbook >/dev/null
   run "$CO/tasks/check-machine"
   [ "$status" -eq 1 ]
-  [[ "${lines[${#lines[@]}-1]}" == check-machine:*checks*failed* ]] || false   # bash 3.2: no negative index
+  [[ "${lines[${#lines[@]}-1]}" == check-machine:*checks*failed* ]] || false
   [[ "$output" == *"FAIL"*"drift"* ]] || false
 }
 
 @test "check-machine gives up on a Tailscale that never answers, and says so, instead of waiting for it (F-62)" {
-  # On the macOS VM the app's CLI outlived check-machine's alarm and held its pipe: the suite sat for forty minutes.
   with_mise
   select_envs "$CO" personal conquer personal-macbook >/dev/null
   export PATH="$FIXTURES/bin/tailscale-hangs:$PATH"
@@ -163,8 +147,6 @@ with_mise() { require_mise; export MISE_BIN; MISE_BIN=$(mise_bin); }
 }
 
 @test "update raises a low soft open-file limit to 10240 before mise upgrades anything" {
-  # The same launchd limit as bootstrap's (ADR 0001 F-55): `mise run update` from a Terminal starts
-  # mise upgrade with 256.
   select_envs "$CO" personal - personal-macbook >/dev/null
   export NOFILE_PROBE="$BATS_TEST_TMPDIR/nofile"
   MISE_BIN="$FIXTURES/bin/fd-probe/mise" run sh -c 'ulimit -Sn 256 && exec "$@"' sh "$CO/tasks/update" --dry-run
@@ -172,10 +154,9 @@ with_mise() { require_mise; export MISE_BIN; MISE_BIN=$(mise_bin); }
   [ "$(cat "$NOFILE_PROBE")" = 10240 ]
 }
 
-# The system's own packages are part of an upgrade on purpose (ADR 0001 D-40). The task is a logger here.
 with_logged_system_update() {
   select_envs "$CO" personal - personal-macbook >/dev/null
-  export SYSTEM_UPDATE_LOG="$BATS_TEST_TMPDIR/system-update-calls"; : > "$SYSTEM_UPDATE_LOG"   # not CALL_LOG: the fake mise writes there
+  export SYSTEM_UPDATE_LOG="$BATS_TEST_TMPDIR/system-update-calls"; : > "$SYSTEM_UPDATE_LOG"
   printf '#!/bin/sh\necho "system-update $*" >> "$SYSTEM_UPDATE_LOG"\nexit "${FAKE_SYSTEM_UPDATE_EXIT:-0}"\n' > "$CO/tasks/system-update"
   chmod +x "$CO/tasks/system-update"
   unset MACHINE_SETUP_SKIP_SYSTEM_UPDATE
@@ -217,8 +198,6 @@ with_logged_system_update() {
 }
 
 @test "check-machine warns when this session's SHELL is not the login shell, so terminals that read SHELL get the wrong one" {
-  # Found on the fresh Ubuntu VM: the install made zsh the login shell, but the desktop session kept
-  # SHELL=/bin/bash, so Ghostty and Alacritty opened bash without the aliases or fzf (ADR 0001 F-51).
   with_mise
   local login
   if is_macos; then login=$(dscl . -read "/Users/$(id -un)" UserShell | awk '{print $2}'); else login=$(getent passwd "$(id -un)" | cut -d: -f7); fi
@@ -231,8 +210,6 @@ with_logged_system_update() {
 }
 
 @test "check-machine fails on a cask image an interrupted install left attached, and gives the detach command" {
-  # Found on the macOS VM: a converge stopped mid-install left ProtonVPN's image attached, and every
-  # later converge failed with a bare "hdiutil … exited with code 1" (ADR 0001 F-54).
   with_mise
   select_envs "$CO" personal - personal-macbook >/dev/null
   PATH="$FIXTURES/bin/hdiutil-cask-attached:$PATH" run "$CO/tasks/check-machine"
@@ -240,8 +217,7 @@ with_logged_system_update() {
   [[ "$output" == *"FAIL  cask image: protonvpn-6.5.1-021fecae1a9e-ProtonVPN_mac_v6.5.1.dmg is still attached"* ]] || false
   [[ "$output" == *"hdiutil detach /dev/disk7"* ]] || false
   [[ "$output" == *"FAIL  cask image: shottr-1.9-4c2e-Shottr-1.9.dmg is still attached"*"hdiutil detach /dev/disk9"* ]] || false
-  [[ "$output" != *"disk10"* ]] || false   # an APFS image's synthesized container is not the one to detach
-  # Only images from mise's cask cache: not the system's, not a Homebrew download.
+  [[ "$output" != *"disk10"* ]] || false
   [[ "$output" != *"disk5"* && "$output" != *"disk6"* && "$output" != *"disk8"* ]] || false
 }
 

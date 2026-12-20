@@ -1,7 +1,4 @@
 #!/bin/sh
-# Stand-in curl for tests that serve a release feed from disk: copies a file:// URL to the -o path
-# and fails like `curl -f` when the file is missing. CI's clean container has no curl until
-# bootstrap installs it (ADR 0001 F-45), and the pure tests run before that.
 out='' url=''
 while [ $# -gt 0 ]; do
   case "$1" in

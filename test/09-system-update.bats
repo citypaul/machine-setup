@@ -1,11 +1,4 @@
 #!/usr/bin/env bats
-# tasks/system-update (ADR 0001 D-40): the whole system's own update, which a first install runs once
-# and `update` runs on purpose. Dispatches to per-platform scripts under tasks/platform/:
-#   debian -> apt-get update/full-upgrade + snap refresh
-#   arch   -> pacman -Syu --noconfirm
-#   macos  -> Homebrew update/upgrade + Apple softwareupdate (never restarting the Mac)
-# Non-mutating: PATH is isolated to a minimal tool dir + test stubs + fake sudo, so host package
-# managers (/usr/bin/apt-get, /usr/bin/pacman, /opt/homebrew/bin/brew) can never leak in.
 load helpers
 
 setup() {
@@ -25,7 +18,6 @@ setup() {
   stub softwareupdate 'echo "softwareupdate $*" >> "$CALLS"
 case "$1" in --list|-l) cat "${FAKE_SWU_LIST:-/dev/null}" ;; esac
 case " $* " in *" ${FAKE_SWU_FAIL:-none} "*) exit 1 ;; esac'
-  # Only the test stubs, fake sudo, and the minimal POSIX utilities: never any real package manager.
   export PATH="$BIN:$FIXTURES/bin/sudo-fake:$BARE"
 }
 stub() { printf '#!/bin/sh\n%s\n' "$2" > "$BIN/$1"; chmod +x "$BIN/$1"; }
@@ -49,7 +41,6 @@ LIST
   [[ "$(sed -n 1p "$CALLS")" == "apt-get[noninteractive] "*" update" ]] || false
   grep -q -E '^apt-get\[noninteractive\] .*-y .*full-upgrade$|^apt-get\[noninteractive\] -y .*full-upgrade' "$CALLS"
   grep -q -x 'snap refresh' "$CALLS"
-  # A freshly booted Ubuntu's unattended-upgrades holds the dpkg lock for minutes: apt waits for it.
   [ "$(grep -c 'DPkg::Lock::Timeout=[0-9][0-9]*' "$CALLS")" -eq 2 ]
   ! grep -q -e '^brew' -e '^softwareupdate' "$CALLS" || false
 }
@@ -71,8 +62,6 @@ LIST
 }
 
 @test "on macOS an Apple update that needs a restart is announced and left alone: fetching it asks for the password again" {
-  # Found in the 2026-11-22 rehearsal on a clean Apple Silicon Mac: `softwareupdate --download` of a macOS
-  # update asked "Password:" itself, a second prompt in a run that says it asks once, and showed what was typed.
   apple_updates
   FAKE_OS=Darwin run "$REPO_ROOT/tasks/system-update"
   [ "$status" -eq 0 ]

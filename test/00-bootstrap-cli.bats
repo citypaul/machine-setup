@@ -1,9 +1,6 @@
 #!/usr/bin/env bats
-# bootstrap.sh command-line contract: detection, validation, and the saved per-machine selection.
-# Non-mutating: everything runs with --select-only against a private copy of the checkout.
 load helpers
 
-# Platform-specific env expansions that bootstrap.sh writes for the current host.
 base_prefix() { if is_macos; then echo ""; else echo "linux-$(linux_family),"; fi; }
 personal_envs() { if is_macos; then echo "personal"; else echo "personal,personal-linux-$(linux_family)"; fi; }
 work_envs() { if is_arch; then echo "work,work-linux-arch"; else echo "work"; fi; }
@@ -21,12 +18,8 @@ setup() {
   fresh_home
   CO="$BATS_TEST_TMPDIR/checkout"
   copy_checkout "$CO"
-  # A full run unlocks sudo; tests use the fake, passwordless unless a test says otherwise, and
-  # never the real one.
   export PATH="$FIXTURES/bin/op-unlocked:$FIXTURES/bin/sudo-fake:$PATH" FAKE_SUDO=passwordless
   export FAKE_SUDO_STATE="$BATS_TEST_TMPDIR/sudo-unlocked" CALL_LOG="$BATS_TEST_TMPDIR/calls"
-  # A full run would update this machine's own packages (D-40); only the tests about that step, with
-  # the task replaced by a logger, let it run.
   export MACHINE_SETUP_SKIP_SYSTEM_UPDATE=1
 }
 
@@ -108,10 +101,6 @@ setup() {
   [ "$(env_list_of "$CO")" = "$(base_prefix)$(work_envs),$(desktop_envs),machine-personal-macbook" ]
 }
 
-# A daemon started during a run (the 1Password CLI starts one when its cask generates completions)
-# inherits every descriptor the run had. bats keeps its output pipe on fd 3 and on copies above 9,
-# and waits for EOF on it, so a held descriptor hung the macOS CI job after its last test until the
-# timeout (ADR 0001 F-41). mise and op must get stdio only; the tests hold fd 13 open to prove it.
 prerequisites_present() {
   if is_macos; then xcode-select -p >/dev/null 2>&1 && [ -x /opt/homebrew/bin/brew ]
   else command -v git >/dev/null && command -v curl >/dev/null && [ -e /etc/ssl/certs/ca-certificates.crt ]; fi
@@ -129,10 +118,6 @@ prerequisites_present() {
   [ "$(cat "$FD_PROBE")" = "open: none" ]
 }
 
-# launchd starts macOS processes, Terminal's shells among them, with a soft limit of 256 open files,
-# and mise's npm installs failed with "Too many open files" under it on the macOS VM (ADR 0001 F-55).
-# with_fake_mise; then `limits <ulimit commands>` runs bootstrap under them and prints the soft limit
-# mise bootstrap started with.
 with_fake_mise() {
   prerequisites_present || skip "prerequisites missing here; this test must not install them"
   mkdir -p "$HOME/.local/bin"
@@ -157,10 +142,6 @@ limits() {
   [ "$(limits 'ulimit -Sn 256 && ulimit -Hn 4096')" = 4096 ]
 }
 
-# A fresh machine needs root several times in one run: apt or softwareupdate, then Homebrew's
-# installer, which with NONINTERACTIVE=1 only uses sudo that is already unlocked, then mise's system
-# packages. The Command Line Tools install alone can outlast macOS's 5-minute sudo timestamp, so a
-# full run unlocks sudo once, up front, and keeps it unlocked until it ends (ADR 0001 F-56).
 full_run() { "$REPO_ROOT/bootstrap.sh" --dir "$CO" --profile personal --machine personal-macbook --yes; }
 line_of() { grep -n -x -m1 "$1" "$CALL_LOG" | cut -d: -f1; }
 not_root() { [ "$(id -u)" != 0 ] || skip "as root, bootstrap never needs sudo"; }
@@ -184,9 +165,6 @@ not_root() { [ "$(id -u)" != 0 ] || skip "as root, bootstrap never needs sudo"; 
 }
 
 @test "no sudo refresh is still on its way when the run ends: a slow one would land after it (the F-70 flake)" {
-  # The refresher runs `sudo -n -v` as a child. Killing the refresher at exit left a child already
-  # started to finish on its own, after bootstrap had returned: on a busy CI runner one more refresh
-  # was logged after the run. Here every refresh takes 0.7 s to get going, so one is always in flight.
   not_root; with_fake_mise
   mkdir -p "$BATS_TEST_TMPDIR/slow"
   printf '#!/bin/sh\ncase "$*" in "-n -v") sleep 0.7 ;; esac\nexec "%s" "$@"\n' "$FIXTURES/bin/sudo-fake/sudo" > "$BATS_TEST_TMPDIR/slow/sudo"
@@ -199,8 +177,6 @@ not_root() { [ "$(id -u)" != 0 ] || skip "as root, bootstrap never needs sudo"; 
 }
 
 @test "the repo's pin decides which mise is installed: MISE_VERSION in the environment does not" {
-  # Every machine runs the version this checkout pins. The pin used to read MISE_VERSION first, so a
-  # shell with that variable set installed another version.
   with_fake_mise
   MISE_VERSION=v0.0.1 run full_run
   [ "$status" -eq 0 ]
@@ -228,8 +204,6 @@ not_root() { [ "$(id -u)" != 0 ] || skip "as root, bootstrap never needs sudo"; 
   ! grep -q '^sudo' "$CALL_LOG" 2>/dev/null || false
 }
 
-# A first install updates the whole system once, before mise installs anything (ADR 0001 D-40); later
-# runs converge without upgrading (D-35). The task itself is replaced by a logger here.
 with_fake_system_update() {
   with_fake_mise
   printf '#!/bin/sh\necho "system-update $*" >> "$CALL_LOG"\nexit "${FAKE_SYSTEM_UPDATE_EXIT:-0}"\n' > "$CO/tasks/system-update"
@@ -267,7 +241,7 @@ with_fake_system_update() {
   MACHINE_SETUP_SKIP_SYSTEM_UPDATE=1 run full_run
   [ "$status" -eq 0 ]
   ! grep -q '^system-update' "$CALL_LOG" || false
-  [ ! -e "$MARKER" ]   # skipping is not updating: a later run without the flag still updates once
+  [ ! -e "$MARKER" ]
 }
 
 @test "a value other than 0 or 1 for MACHINE_SETUP_SKIP_SYSTEM_UPDATE is refused before anything runs" {
@@ -288,15 +262,11 @@ with_fake_system_update() {
   [ ! -e "$MARKER" ]
 }
 
-# A freshly booted Ubuntu runs unattended-upgrades, which holds the dpkg lock for minutes; the first
-# rehearsal on a clean VM failed there at once, with a message about sudo's password (ADR 0001 F-60).
-# A Linux machine without git or curl, on any host: uname, apt-get and sudo are stand-ins, and PATH has
-# only the tools bootstrap needs before that step.
 without_prerequisites() {
   BARE="$BATS_TEST_TMPDIR/bare"; mkdir -p "$BARE"
   local tool path
   for tool in sh sed tr id cut head dirname grep perl cat env true sleep; do
-    path=$(type -P "$tool") && ln -s "$path" "$BARE/$tool"   # the file, not a shell builtin
+    path=$(type -P "$tool") && ln -s "$path" "$BARE/$tool"
   done
   printf '#!/bin/sh\necho Linux\n' > "$BARE/uname"
   printf '#!/bin/sh\necho "apt-get $*" >> "$CALL_LOG"\necho "E: Could not get lock /var/lib/dpkg/lock-frontend" >&2\nexit "${FAKE_APT_EXIT:-0}"\n' > "$BARE/apt-get"
@@ -312,8 +282,6 @@ bare_run() { PATH="$BARE" "$BARE/sh" "$REPO_ROOT/bootstrap.sh" --dir "$CO" --os-
 }
 
 @test "apt-get update is tried again while another apt holds the package lists' lock" {
-  # Found in the 2026-11-22 rehearsal: two minutes after boot Ubuntu's own daily apt-get update held
-  # /var/lib/apt/lists/lock, which DPkg::Lock::Timeout does not wait for, and the install stopped at once.
   without_prerequisites
   cat > "$BARE/apt-get" <<'STUB'
 #!/bin/sh
@@ -362,7 +330,6 @@ STUB
   [ "$(env_list_of "$CO")" = "$(base_prefix)$(personal_envs),$(conquer_envs),machine-personal-macbook" ]
 }
 
-# Simulate a Linux host with a custom /etc/os-release on any OS (macOS, Ubuntu or Arch).
 with_fake_linux() {
   FAKE_BIN="$BATS_TEST_TMPDIR/fake-linux"; mkdir -p "$FAKE_BIN"
   printf '#!/bin/sh\ncase "${1:-}" in -m) echo aarch64 ;; *) echo Linux ;; esac\n' > "$FAKE_BIN/uname"
@@ -419,7 +386,6 @@ with_fake_linux() {
   cp "$FIXTURES/bin/mise-log/mise" "$HOME/.local/bin/mise"
   export FAKE_MISE_VERSION; FAKE_MISE_VERSION=$(sed -n 's/^MISE_PIN="v\([^"]*\)"$/\1/p' "$REPO_ROOT/bootstrap.sh")
 
-  # Dry run reports non-git ~/.config/nvim, moves nothing, and passes --force-dotfiles to mise bootstrap.
   : > "$CALL_LOG"
   PATH="$FAKE_BIN:$PATH" MACHINE_SETUP_OS_RELEASE="$OS_REL" \
     run "$REPO_ROOT/bootstrap.sh" --dir "$CO" --profile personal --role desktop --machine vm --dry-run --yes
@@ -429,7 +395,6 @@ with_fake_linux() {
   [ ! -d "$HOME/.local/state/machine-setup/omarchy-backup" ]
   grep -q '^mise bootstrap --dry-run --force-dotfiles$' "$CALL_LOG"
 
-  # Real run backs up non-git ~/.config/nvim and invokes mise bootstrap with --force-dotfiles.
   : > "$CALL_LOG"
   PATH="$FAKE_BIN:$PATH" MACHINE_SETUP_OS_RELEASE="$OS_REL" \
     run "$REPO_ROOT/bootstrap.sh" --dir "$CO" --profile personal --role desktop --machine vm --yes
@@ -439,7 +404,6 @@ with_fake_linux() {
   [ -f "$bak/.config/nvim/init.lua" ]
   grep -q '^mise bootstrap .*--force-dotfiles' "$CALL_LOG"
 
-  # Converged state (git repo in ~/.config/nvim) creates no backup on the next run.
   rm -rf "$HOME/.local/state/machine-setup/omarchy-backup"
   mkdir -p "$HOME/.config/nvim/.git" && printf 'nvchad\n' > "$HOME/.config/nvim/init.lua"
   PATH="$FAKE_BIN:$PATH" MACHINE_SETUP_OS_RELEASE="$OS_REL" \
@@ -469,7 +433,7 @@ with_fake_linux() {
 @test "--git-email is saved with the selection, kept by later runs, and dropped by an empty value" {
   run "$REPO_ROOT/bootstrap.sh" --dir "$CO" --profile work --machine personal-macbook --select-only --yes
   [ "$status" -eq 0 ]
-  ! grep -q '^git_email' "$CO/mise.local.toml" || false   # no override: the base default applies
+  ! grep -q '^git_email' "$CO/mise.local.toml" || false
   run "$REPO_ROOT/bootstrap.sh" --dir "$CO" --git-email paul@example.com --select-only --yes
   [ "$status" -eq 0 ]
   grep -q '^git_email = "paul@example.com"$' "$CO/mise.local.toml"

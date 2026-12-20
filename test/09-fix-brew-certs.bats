@@ -1,6 +1,4 @@
 #!/usr/bin/env bats
-# tasks/fix-brew-certs gives brewed TLS clients the CA bundle a bottle's post-install step would have
-# made. Pure: a made-up Homebrew prefix under the test's folder, named through FIX_BREW_CERTS_PREFIXES.
 load helpers
 
 setup() {
@@ -13,8 +11,6 @@ setup() {
 }
 
 @test "a bundle the user may not write is replaced, readable by everyone, and OpenSSL is pointed at it" {
-  # The macos-15 runner image of 2026-12-07 rewrites cert.pem as root at boot, in a folder the runner
-  # owns; writing into that file was refused and stopped bootstrap. Read-only stands in for root's here.
   echo stale > "$DST"
   chmod 0444 "$DST"
   run "$REPO_ROOT/tasks/fix-brew-certs"
@@ -22,7 +18,7 @@ setup() {
   cmp "$SRC" "$DST"
   [ "$(file_mode "$DST")" = 644 ]
   [ "$(readlink "$PREFIX/etc/openssl@3/cert.pem")" = "../ca-certificates/cert.pem" ]
-  [ "$(ls "$PREFIX/etc/ca-certificates")" = cert.pem ]   # no temporary file left beside it
+  [ "$(ls "$PREFIX/etc/ca-certificates")" = cert.pem ]
 }
 
 @test "a current bundle is left alone" {

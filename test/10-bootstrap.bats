@@ -1,6 +1,4 @@
 #!/usr/bin/env bats
-# Gates 1 (pre-existing Homebrew state), 5 (representative casks) and 6 (settings merge) on a real
-# machine, plus the first converge. MUTATING: runs bootstrap.sh in place against this checkout.
 load helpers
 
 setup() { require_mutation; }
@@ -15,23 +13,21 @@ setup() { require_mutation; }
     pkg_install sl
     pkg_installed sl
   fi
-  # Markers live in the run-wide tmpdir so later test files (40-removal) can read them too.
   : > "$BATS_RUN_TMPDIR/arranged"
 }
 
 @test "bootstrap sets up a fresh machine: mise installed, groups linked, packages present, state converged" {
   run "$REPO_ROOT/bootstrap.sh" --dir "$REPO_ROOT" --profile personal --machine "${MACHINE_SETUP_TEST_MACHINE:-vm}" --yes
   [ "$status" -eq 0 ]
-  [[ "$output" == *"envs="*"personal,"*"machine-${MACHINE_SETUP_TEST_MACHINE:-vm}"* ]] || false   # roles may be carried over from an earlier selection
+  [[ "$output" == *"envs="*"personal,"*"machine-${MACHINE_SETUP_TEST_MACHINE:-vm}"* ]] || false
   [ -x "$HOME/.local/bin/mise" ]
   [ "$(readlink "$HOME/.zshrc")" = "$REPO_ROOT/dotfiles/zsh/.zshrc" ]
-  [ "$(readlink "$HOME/.tmux.conf")" = "$REPO_ROOT/dotfiles/tmux/.tmux.conf" ]   # a group every machine list has
-  # The machine-setup command arrives with the first install and runs from another directory (D-48).
+  [ "$(readlink "$HOME/.tmux.conf")" = "$REPO_ROOT/dotfiles/tmux/.tmux.conf" ]
   [ "$(readlink "$HOME/.local/bin/machine-setup")" = "$REPO_ROOT/dotfiles/bin/.local/bin/machine-setup" ]
   run bash -c 'cd / && "$HOME/.local/bin/machine-setup" --version'
   [ "$status" -eq 0 ]
   [[ "$output" == "machine-setup "* ]] || false
-  if [ "${MACHINE_SETUP_TEST_MACHINE:-vm}" != ci ]; then   # the ci machine has no desktop groups (D-33)
+  if [ "${MACHINE_SETUP_TEST_MACHINE:-vm}" != ci ]; then
     [ "$(readlink "$HOME/.config/ghostty/config")" = "$REPO_ROOT/dotfiles/ghostty/.config/ghostty/config" ]
   fi
   run mise_in_checkout bootstrap status --missing
@@ -75,8 +71,6 @@ setup() { require_mutation; }
 }
 
 @test "undeclared software survives bootstrap" {
-  # Bootstrap installs Homebrew on a clean Mac, so "brew exists now" says nothing about whether
-  # the arrange step ran; the marker does.
   [ -f "$BATS_RUN_TMPDIR/arranged" ] || skip "no pre-existing state was arranged on this machine"
   if is_macos; then pkg_installed hello; else pkg_installed sl; fi
 }
@@ -92,7 +86,7 @@ setup() { require_mutation; }
 @test "running bootstrap again without flags reuses the selection and changes nothing" {
   run "$REPO_ROOT/bootstrap.sh" --dir "$REPO_ROOT" --yes
   [ "$status" -eq 0 ]
-  [[ "$output" == *"envs="*"personal,"*"machine-${MACHINE_SETUP_TEST_MACHINE:-vm}"* ]] || false   # roles may be carried over from an earlier selection
+  [[ "$output" == *"envs="*"personal,"*"machine-${MACHINE_SETUP_TEST_MACHINE:-vm}"* ]] || false
   run mise_in_checkout bootstrap status --missing
   [ "$status" -eq 0 ]
 }

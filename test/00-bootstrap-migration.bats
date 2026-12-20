@@ -1,8 +1,4 @@
 #!/usr/bin/env bats
-# bootstrap.sh takes over a home that GNU Stow manages: one command shows the removal list, checks the
-# migration with its dry run, migrates (journaled, tasks/migrate), then converges, once. A home with no
-# Stow links is untouched by any of it. Non-mutating: fresh HOME, a private checkout whose
-# tasks/migrate is a stub, a fake mise and fake sudo; every call lands in CALL_LOG in order.
 load helpers
 
 setup() {
@@ -16,7 +12,6 @@ setup() {
   mkdir -p "$HOME/.local/bin"
   cp "$FIXTURES/bin/mise-log/mise" "$HOME/.local/bin/mise"
   export FAKE_MISE_VERSION; FAKE_MISE_VERSION=$(sed -n 's/^MISE_PIN="v\([^"]*\)"$/\1/p' "$REPO_ROOT/bootstrap.sh")
-  # The stub migration logs its arguments; FAKE_MIGRATE_DRY_EXIT makes its dry run report a conflict.
   cat > "$CO/tasks/migrate" <<'STUB'
 #!/bin/sh
 echo "migrate $*" >> "$CALL_LOG"
@@ -24,13 +19,11 @@ case " $* " in *" --dry-run "*) echo "migrate: dry run: nothing written"; exit "
 exit 0
 STUB
   chmod +x "$CO/tasks/migrate"
-  # Never the real system update: it would upgrade every package on the machine running the tests.
   printf '#!/bin/sh\necho "system-update $*" >> "$CALL_LOG"\n' > "$CO/tasks/system-update"
   chmod +x "$CO/tasks/system-update"
   export MACHINE_SETUP_SKIP_SYSTEM_UPDATE=1
 }
 
-# The Stow layout this Mac has: relative links into ~/.dotfiles, and a directory Stow folded.
 stow_home() {
   local stow=${1:-$HOME/.dotfiles} rel=${2:-.dotfiles}
   mkdir -p "$stow/zsh" "$stow/ghostty/.config/ghostty" "$HOME/.config"
